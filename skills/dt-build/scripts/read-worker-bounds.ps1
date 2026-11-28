@@ -13,10 +13,22 @@ function Assert-ReadWorkerLane {
 
 function New-ReadWorkerMeter {
     param([string]$Prompt)
-    @{ tools = 0; turns = 0; input_tokens = 0L; seen_tools = @{}; seen_turns = @{}; inputs = @{};
+    @{ tools = 0; turns = 0; input_tokens = 0L; baseline_input_tokens = $null; baseline_source = 'unavailable';
+       post_bootstrap_input_tokens = 0L; seen_tools = @{}; seen_turns = @{}; inputs = @{}; final_text = '';
        # UTF-8 bytes are a conservative admission bound for the supplied prompt, not a tokenizer.
        prompt_bytes = [Text.Encoding]::UTF8.GetByteCount($Prompt); output_edits = 0; last_tool = $null;
        result = $null; actual_model = $null; malformed = $false; turn_complete = $false }
+}
+
+function Update-ReadWorkerInput {
+    param([hashtable]$Meter, [long]$Total, [object]$Baseline = $null, [string]$Source)
+    if ($null -eq $Meter.baseline_input_tokens -and $null -ne $Baseline -and [long]$Baseline -gt 0) {
+        $Meter.baseline_input_tokens = [long]$Baseline
+        $Meter.baseline_source = $Source
+    }
+    $Meter.input_tokens = [Math]::Max($Meter.input_tokens, $Total)
+    # Missing baseline is explicit: conservatively charge all observed input.
+    $Meter.post_bootstrap_input_tokens = [Math]::Max(0L, $Meter.input_tokens - [long]$Meter.baseline_input_tokens)
 }
 
 function Add-ReadWorkerFrame {
@@ -34,10 +46,14 @@ function Add-ReadWorkerFrame {
             if (-not $id) { $Meter.malformed = $true; return }
             if (-not $Meter.seen_turns.ContainsKey($id)) { $Meter.seen_turns[$id] = $true; $Meter.turns++ }
             if ($message.model) { $Meter.actual_model = $message.model }
-            if ($message.usage) {
+            if ($message.usage -and $null -ne $message.usage.input_tokens) {
                 $u = $message.usage
-                $Meter.inputs[$id] = [long]$u.input_tokens + [long]$u.cache_read_input_tokens + [long]$u.cache_creation_input_tokens
+                $inputCount = [long]$u.input_tokens + [long]$u.cache_read_input_tokens + [long]$u.cache_creation_input_tokens
+                $Meter.inputs[$id] = [Math]::Max([long]$Meter.inputs[$id], $inputCount)
+                Update-ReadWorkerInput -Meter $Meter -Total 0 -Baseline $inputCount -Source 'claude-first-assistant-usage'
             }
+            $text = @($message.content | Where-Object { $_.type -eq 'text' } | ForEach-Object { $_.text }) -join "`n"
+            if ($text) { $Meter.final_text = $text }
             foreach ($block in @($message.content)) {
                 if ($block.type -eq 'tool_use') {
                     $paths = @()
@@ -60,10 +76,12 @@ function Add-ReadWorkerFrame {
         if ($frame.type -eq 'turn.started') { $Meter.turns++ }
         if ($frame.type -eq 'turn.completed' -and $frame.usage) {
             $Meter.turn_complete = $true
-            $Meter.inputs["turn-$($Meter.turns)"] = [long]$frame.usage.input_tokens
+            # Whole-task total is useful for accounting, never as bootstrap baseline.
+            Update-ReadWorkerInput -Meter $Meter -Total ([long]$frame.usage.input_tokens)
         }
         if ($frame.type -in @('item.started','item.completed') -and $frame.item) {
             $item = $frame.item
+            if ($frame.type -eq 'item.completed' -and $item.type -eq 'agent_message' -and $item.text) { $Meter.final_text = [string]$item.text }
             if ($item.type -notin @('reasoning','agent_message','todo_list','error','compaction')) {
                 $paths = @()
                 if ($item.type -eq 'file_change') { $paths = @($item.changes | ForEach-Object { [string]$_.path }) }
@@ -89,8 +107,11 @@ function Add-ReadWorkerFrame {
             else { $Meter.output_edits = 0 }
         }
     }
-    $Meter.input_tokens = 0L
-    foreach ($value in $Meter.inputs.Values) { $Meter.input_tokens += [long]$value }
+    if ($Vendor -eq 'claude') {
+        $total = 0L
+        foreach ($value in $Meter.inputs.Values) { $total += [long]$value }
+        Update-ReadWorkerInput -Meter $Meter -Total $total
+    }
 }
 
 function Invoke-BoundedReadWorker {
@@ -182,16 +203,18 @@ function Invoke-BoundedReadWorker {
                     }
                 }
                 if (-not $stdinClosed -and $stdin.IsCompleted) { [void]$stdin.GetAwaiter().GetResult(); $proc.StandardInput.Close(); $stdinClosed = $true }
-                if ($Vendor -eq 'codex' -and $meter.ContainsKey('thread_id') -and $watch.ElapsedMilliseconds - $lastUsagePoll -ge 100) {
+                if ($Vendor -eq 'codex' -and $meter.ContainsKey('thread_id') -and ($meter.turn_complete -or $watch.ElapsedMilliseconds - $lastUsagePoll -ge 100)) {
                     $lastUsagePoll = $watch.ElapsedMilliseconds
                     $execution = Read-RouterCodexExecutionEvidence -Project $ProjectPath -StartedAt $started -SessionId $meter.thread_id
                     if ($execution.model) { $meter.actual_model = $execution.model }
-                    if ($execution.usage) { $meter.input_tokens = [Math]::Max($meter.input_tokens, [long](Get-DispatchValue $execution.usage 'input_tokens')) }
+                    if ($execution.usage) {
+                        Update-ReadWorkerInput -Meter $meter -Total ([long](Get-DispatchValue $execution.usage 'input_tokens')) -Baseline $execution.first_input_tokens -Source 'codex-first-rollout-token-count'
+                    }
                 }
                 if ($meter.malformed) { $reason = 'invalid-structured-stream' }
                 elseif ($meter.tools -ge $ReadMaxToolCalls) { $reason = 'tool-call-cap' }
                 elseif ($meter.turns -ge $ReadMaxTurns) { $reason = 'turn-cap' }
-                elseif ($meter.input_tokens -ge $ReadMaxInputTokens) { $reason = 'input-token-cap' }
+                elseif ($meter.post_bootstrap_input_tokens -ge $ReadMaxInputTokens) { $reason = 'input-token-cap' }
                 elseif ($meter.output_edits -ge 2) { $reason = 'output-only-reedit' }
                 elseif ($watch.ElapsedMilliseconds -ge $deadline) { $reason = 'read-deadline' }
                 if ($reason) { break }
@@ -217,17 +240,22 @@ function Invoke-BoundedReadWorker {
     $hasArtifact = (Test-Path -LiteralPath $OutputPath -PathType Leaf) -and -not [string]::IsNullOrWhiteSpace([IO.File]::ReadAllText($OutputPath))
     if (-not $hasArtifact) { $complete = $false; $reason = (@($reason, 'no-output: declared artifact missing or empty') | Where-Object { $_ }) -join '; ' }
     $partial = -not $complete
+    $final = if ($Vendor -eq 'claude' -and $meter.result) { [string]$meter.result.result } elseif (Test-Path -LiteralPath ($OutputPath+'.last-message.tmp')) { [IO.File]::ReadAllText($OutputPath+'.last-message.tmp') } else { $meter.final_text }
+    if ([string]::IsNullOrWhiteSpace($final)) { $final = $meter.final_text }
+    $final = Invoke-SecretRedaction -Text $final
     $artifact = if ($hasArtifact) { Invoke-SecretRedaction -Text ([IO.File]::ReadAllText($OutputPath)) } else { '' }
     if ($partial) {
-        $artifact += "`n`n<!-- READ_EXTRACT_PARTIAL -->`nPARTIAL: $reason`nProvenance: dispatch $($Context.dispatch_id); vendor $Vendor; requested model $Model; source prompt $PromptPath; tools $($meter.tools); turns $($meter.turns); observed input tokens $($meter.input_tokens). Any extracted content above is retained; completeness is unverified.`n"
+        $header = "# PARTIAL`n`n<!-- READ_EXTRACT_PARTIAL -->`nStop reason: $reason`nCovered: assess only the retained evidence below against the source prompt; coverage is unverified.`nRemaining: compare with $PromptPath and identify uncovered source/question scope. Narrow the source/question and start fresh with only uncovered scope; never retry unchanged.`nProvenance: dispatch $($Context.dispatch_id); vendor $Vendor; requested model $Model; source prompt $PromptPath; tools $($meter.tools); turns $($meter.turns); total observed input $($meter.input_tokens); bootstrap baseline $($meter.baseline_input_tokens) ($($meter.baseline_source)); post-bootstrap observed input $($meter.post_bootstrap_input_tokens).`n`n"
+        if ($hasArtifact) { $artifact = $header + "## Retained extract (completeness unverified)`n`n" + $artifact }
+        elseif (-not [string]::IsNullOrWhiteSpace($final)) { $artifact = $header + "## Captured final stdout (unverified; no extract artifact was written)`n`n" + $final }
+        else { $artifact = $header + "No extract artifact or final stdout text was captured. No extraction is claimed.`n" }
     }
     [IO.File]::WriteAllText($OutputPath, $artifact)
     [IO.File]::WriteAllText(($OutputPath+'.stream.log'), (Invoke-SecretRedaction -Text ($buffers[0].ToString()+"`n"+$buffers[1].ToString())))
-    $final = if ($Vendor -eq 'claude' -and $meter.result) { [string]$meter.result.result } elseif (Test-Path -LiteralPath ($OutputPath+'.last-message.tmp')) { [IO.File]::ReadAllText($OutputPath+'.last-message.tmp') } else { '' }
     [IO.File]::WriteAllText(($OutputPath+'.final.md'), (Invoke-SecretRedaction -Text $final))
     Remove-Item -LiteralPath ($OutputPath+'.last-message.tmp') -Force -ErrorAction SilentlyContinue
     $result = [pscustomobject]@{
-        pass=$complete; partial=$partial; read_extract=$true; intentional_finalization=[bool]$reason
+        status=$(if ($partial) { 'partial' } else { 'completed' }); pass=$complete; partial=$partial; read_extract=$true; intentional_finalization=[bool]$reason
         failure_category=$(if ($partial) { 'read-partial' } else { $null }); termination_reason=$reason
         lane=$Vendor; resolved_model=$Model; effort=$Effort; selection_reason=$SelectionReason
         output_path=$OutputPath; output_sha256=(Get-FileHash -LiteralPath $OutputPath -Algorithm SHA256).Hash.ToLowerInvariant()
@@ -235,8 +263,8 @@ function Invoke-BoundedReadWorker {
         dispatched_prompt_sha256=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($Prompt))).ToLowerInvariant()
         stream_log_path=($OutputPath+'.stream.log'); output_final_path=($OutputPath+'.final.md')
         artifact_present=$hasArtifact; backup_pick=$null; diagnosis=$null; dispatch_count=$launches
-        read_limits=@{tool_calls=$ReadMaxToolCalls; turns=$ReadMaxTurns; input_tokens=$ReadMaxInputTokens; deadline_ms=$deadline}
-        read_observed=@{tool_calls=$meter.tools; turns=$meter.turns; input_tokens=$meter.input_tokens; prompt_admission_bytes=$meter.prompt_bytes}
+        read_limits=@{tool_calls=$ReadMaxToolCalls; turns=$ReadMaxTurns; input_tokens=$ReadMaxInputTokens; input_budget_basis='post-bootstrap-observed'; prompt_admission_bytes=$ReadMaxInputTokens; deadline_ms=$deadline}
+        read_observed=@{tool_calls=$meter.tools; turns=$meter.turns; input_tokens=$meter.input_tokens; total_input_tokens=$meter.input_tokens; baseline_input_tokens=$meter.baseline_input_tokens; baseline_source=$meter.baseline_source; baseline_policy='conservative-first-usage'; post_bootstrap_input_tokens=$meter.post_bootstrap_input_tokens; prompt_admission_bytes=$meter.prompt_bytes}
     }
     Write-RouterDispatchEvidence -Path ($OutputPath+'.provenance.json') -Record $result -Context $Context -ExitCode $(if ($complete) { 0 } else { 2 }) -ActualModel $meter.actual_model -Usage @{input_tokens=$meter.input_tokens}
     return $result

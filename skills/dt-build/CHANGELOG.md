@@ -1,5 +1,9 @@
 # dt-build — CHANGELOG
 
+## 2.71.5
+
+- Exclude first-response bootstrap input from bounded reads, allow 750k subsequent input, and preserve actionable partial extracts with vendor regression coverage.
+
 ## 2.71.4
 
 - Keep verifier diagnostics outside ledger JSON, block PASS with unknown dispatch provenance, and cover baseline rendering and dispatch gate selection.

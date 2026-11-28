@@ -20,7 +20,25 @@ function WriteFrame([string]$Id,[string[]]$Paths) {
     }
 }
 $sessionId = [guid]::NewGuid().ToString()
+$rollout = Join-Path $env:DT_MODEL_ROUTER_CODEX_SESSIONS ("rollout-fixture-$sessionId.jsonl")
+$script:previousInput = 0L
+function Usage([string]$Id, [long]$Total) {
+    if ($vendor -eq 'claude') {
+        $delta = $Total - $script:previousInput
+        # Include cache reads and writes in the response usage, like real bootstrap.
+        $cached = [Math]::Min(100000L, $delta)
+        $created = [Math]::Min(10000L, $delta - $cached)
+        Frame @{type='assistant';message=@{id=$Id;model='fixture-actual';usage=@{input_tokens=($delta-$cached-$created);cache_read_input_tokens=$cached;cache_creation_input_tokens=$created};content=@()}}
+    } else {
+        @{type='event_msg';payload=@{type='token_count';info=@{total_token_usage=@{input_tokens=$Total;output_tokens=1}}}} | ConvertTo-Json -Depth 20 -Compress | Add-Content $rollout
+        Start-Sleep -Milliseconds 150
+    }
+    $script:previousInput = $Total
+}
 if ($vendor -eq 'codex') { Frame @{type='thread.started';thread_id=$sessionId}; Frame @{type='turn.started'} }
+if ($vendor -eq 'codex') {
+    @(@{type='session_meta';payload=@{id=$sessionId;cwd=(Get-Location).Path}},@{type='turn_context';payload=@{model='fixture-live-model'}}) | ForEach-Object { $_ | ConvertTo-Json -Depth 20 -Compress } | Set-Content $rollout
+}
 if ($mode -eq 'deadline') { Start-Sleep -Seconds 20; exit 0 }
 if ($mode -notin @('no-output','stale','empty')) { [IO.File]::WriteAllText($output, "source.md:3: exact retained fact`n") }
 if ($mode -eq 'empty') { [IO.File]::WriteAllText($output, '') }
@@ -37,16 +55,35 @@ switch ($mode) {
         else { Frame @{type='turn.started'} }
         Start-Sleep -Seconds 20
     }
+    'large-bootstrap' { Usage 'bootstrap' 166646 }
+    'empty-final' {
+        Remove-Item -LiteralPath $output
+        if ($vendor -eq 'claude') { Assistant 'stdout' 5 @(@{type='text';text='source.md:9: captured stdout fact'}) }
+        else { Frame @{type='item.completed';item=@{id='stdout';type='agent_message';text='source.md:9: captured stdout fact'}} }
+    }
+    'context-passes' { foreach ($total in @(166646,333292,499938,666584,833230)) { Usage "pass-$total" $total } }
     'input-cap' {
-        if ($vendor -eq 'claude') { Assistant 'usage' 130000 }
-        else { Frame @{type='turn.completed';usage=@{input_tokens=130000;output_tokens=1}} }
+        Usage 'bootstrap' 166646
+        if ($vendor -eq 'claude') { Usage 'usage' 916646 }
+        else { Frame @{type='turn.completed';usage=@{input_tokens=916646;output_tokens=1}} }
         Start-Sleep -Seconds 20
     }
     'live-input-cap' {
-        if ($vendor -eq 'claude') { Assistant 'usage' 130000 }
-        else {
-            $rollout = Join-Path $env:DT_MODEL_ROUTER_CODEX_SESSIONS ("rollout-fixture-$sessionId.jsonl")
-            @(@{type='session_meta';payload=@{id=$sessionId;cwd=(Get-Location).Path}},@{type='turn_context';payload=@{model='fixture-live-model'}},@{type='event_msg';payload=@{type='token_count';info=@{total_token_usage=@{input_tokens=130000;output_tokens=1}}}}) | ForEach-Object { $_ | ConvertTo-Json -Depth 20 -Compress } | Set-Content $rollout
+        Usage 'bootstrap' 166646
+        Usage 'usage' 916646
+        Start-Sleep -Seconds 20
+    }
+    'runaway' {
+        foreach ($total in @(166646,333292,499938,666584,833230,999876,4160000)) { Usage "pass-$total" $total }
+        Start-Sleep -Seconds 20
+    }
+    'partial-missing' {
+        Remove-Item -LiteralPath $output
+        if ($vendor -eq 'claude') { Assistant 'stdout' 5 @(@{type='text';text='source.md:9: captured stdout fact'}) }
+        else { Frame @{type='item.completed';item=@{id='stdout';type='agent_message';text='source.md:9: captured stdout fact'}} }
+        foreach ($id in @('tool1','tool2')) {
+            if ($vendor -eq 'claude') { Assistant $id 5 @(@{type='tool_use';id=$id;name='Read';input=@{file_path='source.md'}}) }
+            else { Frame @{type='item.started';item=@{id=$id;type='command_execution';command='cat source.md'}} }
         }
         Start-Sleep -Seconds 20
     }
@@ -65,9 +102,10 @@ switch ($mode) {
     'failure' { exit 1 }
     'incomplete' { exit 0 }
 }
-if ($vendor -eq 'claude') { Frame @{type='result';result='FINAL STDOUT MUST NOT REPLACE THE EXTRACT';is_error=$false} }
+$final = if ($mode -eq 'empty-final') { '' } else { 'FINAL STDOUT MUST NOT REPLACE THE EXTRACT' }
+if ($vendor -eq 'claude') { Frame @{type='result';result=$final;is_error=$false} }
 else {
-    Frame @{type='turn.completed';usage=@{input_tokens=20;output_tokens=3}}
+    Frame @{type='turn.completed';usage=@{input_tokens=([Math]::Max(20L,$script:previousInput));output_tokens=3}}
     $last = $args[[array]::IndexOf($args,'--output-last-message')+1]
-    [IO.File]::WriteAllText($last, 'FINAL STDOUT MUST NOT REPLACE THE EXTRACT')
+    [IO.File]::WriteAllText($last, $final)
 }

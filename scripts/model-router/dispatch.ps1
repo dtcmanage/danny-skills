@@ -9,7 +9,7 @@ param(
     [switch]$ReadExtract,
     [ValidateRange(1,128)][int]$ReadMaxToolCalls = 24,
     [ValidateRange(1,64)][int]$ReadMaxTurns = 16,
-    [ValidateRange(256,1000000)][int]$ReadMaxInputTokens = 120000,
+    [ValidateRange(256,1000000)][int]$ReadMaxInputTokens = 750000,
     [ValidateRange(100,540000)][int]$ReadMaxMs = 300000,
     [int]$Attempt = 1, [string]$ApprovalOperation, [string]$RunFolder,
     [string]$LogicalTaskId, [string]$PriorDispatchId,

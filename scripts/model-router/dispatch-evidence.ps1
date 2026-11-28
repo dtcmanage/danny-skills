@@ -187,7 +187,7 @@ function Read-RouterCodexExecutionEvidence {
     # --json the CLI reports it only as the thread.started frame on stdout; the
     # caller passes that trusted frame's id as -SessionId.
     param([string]$Stream, [string]$Project, [datetime]$StartedAt = (Get-Date), [string]$SessionId)
-    $result = [pscustomobject]@{model=$null;usage=$null;rollout_path=$null;sandbox=$null}
+    $result = [pscustomobject]@{model=$null;usage=$null;rollout_path=$null;sandbox=$null;first_input_tokens=$null}
     $uuid = '[0-9a-f]{8}-[0-9a-f-]{27,}'
     if ($SessionId -and $SessionId -match "^(?i)$uuid$") { $id = $SessionId.ToLowerInvariant() }
     else {
@@ -214,7 +214,7 @@ function Read-RouterCodexExecutionEvidence {
         }
     } catch { return $result }
     if ($files.Count -ne 1) { return $result }
-    $matched = $false; $model = $null; $usage = $null; $sandbox = $null
+    $matched = $false; $model = $null; $usage = $null; $sandbox = $null; $firstInput = $null
     try {
     foreach ($line in [IO.File]::ReadLines($files[0].FullName)) {
         try { $event = $line | ConvertFrom-Json -Depth 40 -DateKind String } catch { continue }
@@ -232,12 +232,21 @@ function Read-RouterCodexExecutionEvidence {
                 if ($policy) { $sandbox = [string]$policy }
             }
             'event_msg' {
-                if ((Get-DispatchValue $payload 'type') -eq 'token_count') { $usage = Get-DispatchValue (Get-DispatchValue $payload 'info') 'total_token_usage' }
+                if ((Get-DispatchValue $payload 'type') -eq 'token_count') {
+                    $candidate = Get-DispatchValue (Get-DispatchValue $payload 'info') 'total_token_usage'
+                    $inputCount = Get-DispatchValue $candidate 'input_tokens'
+                    # Read from the beginning on every poll, so a delayed first poll
+                    # cannot exempt several responses. Never use task-wide turn.completed.
+                    if ($null -ne $inputCount -and [long]$inputCount -gt 0) {
+                        if ($null -eq $firstInput) { $firstInput = [long]$inputCount }
+                        $usage = $candidate
+                    }
+                }
             }
         }
     }
     } catch { return $result } # Telemetry never changes a successful execution.
-    if ($matched) { $result.model=$model; $result.usage=$usage; $result.rollout_path=$files[0].FullName; $result.sandbox=$sandbox }
+    if ($matched) { $result.model=$model; $result.usage=$usage; $result.rollout_path=$files[0].FullName; $result.sandbox=$sandbox; $result.first_input_tokens=$firstInput }
     return $result
 }
 

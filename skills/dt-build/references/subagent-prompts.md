@@ -10,8 +10,8 @@ The wrapper appends the declared artifact path and tells the worker to finish
 after writing it. `-ReadOnly`, scrutiny, preflight and managed build/coordinator
 jobs are separate lanes; they cannot opt into this artifact-writing lane.
 
-Read defaults are 24 tool calls, 16 assistant turns, 120,000 observed input
-tokens and 300,000 ms. Override per dispatch with `-ReadMaxToolCalls` (1–128),
+Read defaults are 24 tool calls, 16 assistant turns, 750,000 post-bootstrap
+observed input tokens and 300,000 ms. Override per dispatch with `-ReadMaxToolCalls` (1–128),
 `-ReadMaxTurns` (1–64), `-ReadMaxInputTokens` (256–1,000,000), and
 `-ReadMaxMs` (100–540,000). The read deadline is the smaller of ReadMaxMs and
 90% of TimeoutMs, leaving time to finalize before the enclosing wall timeout.
@@ -19,9 +19,21 @@ These parameters are refused without the explicit lane; ordinary multi-file
 builds never receive the read limits.
 
 The first observed cap stops the worker tree. Input accounting includes
-reported cached input. The initial supplied prompt uses UTF-8 bytes as a
-conservative admission bound. Claude assistant usage frames and Codex turn
-usage/live session-correlated rollout token counts supply runtime usage.
+reported cached input. Subtract a fixed baseline from cumulative observed input:
+the first positive Claude assistant response usage (deduplicated by message ID),
+or the first positive cumulative input in Codex's session-correlated rollout
+`token_count`. Read the rollout from its beginning even when polling starts late.
+This conservative first-usage baseline exempts bootstrap once; later context
+passes count in full. Codex `turn.completed` is a whole-task total, never a
+bootstrap baseline. If no reliable baseline is available, report it as unavailable
+and conservatively charge all observed input. Do not infer missing usage as zero.
+Report baseline/source, total and post-bootstrap observed input in `read_observed`;
+`input_tokens` remains the total for compatibility and usage evidence.
+
+Independently, the initial supplied prompt (including appended instructions) must
+have fewer UTF-8 bytes than `ReadMaxInputTokens`. This conservative admission
+check bounds caller-supplied prompt size before launch; it is not a tokenizer,
+does not measure host bootstrap, and does not spend the runtime input budget.
 Caps are hard stop conditions on observed telemetry; the CLIs report usage
 after requests, so an in-flight request can exceed the input-token target.
 No exact vendor-billing guarantee is claimed.
@@ -32,14 +44,18 @@ reset this sequence. Opaque shell commands are never guessed to be output-only;
 the tool/time caps still bound them. Files retained before dispatch are moved
 to a dispatch-specific `.before-<id>` sibling and never count as fresh output.
 
-Retain extract content, append `READ_EXTRACT_PARTIAL`, the stop reason and
-dispatch/source-prompt provenance when incomplete, and record `partial: true`,
+Retain extract content beneath a visible `PARTIAL` header, `READ_EXTRACT_PARTIAL`,
+the stop reason, covered/remaining instructions and dispatch/source-prompt
+provenance when incomplete, and record `status: partial`, `partial: true`,
 `pass: false`, and `failure_category: read-partial` in the sidecar. Missing or
 empty artifacts remain explicit failures, even though a partial marker file
-is then written. Save final chat separately as `.final.md`; never replace the
-extract with stdout. Every read dispatch launches at most once; finalization
+is then written. If the artifact is absent or empty, include captured final stdout
+in that partial artifact, explicitly labeled unverified; claim no extraction if
+neither exists. Save final chat separately as `.final.md`; preserve existing
+extract evidence. Every read dispatch launches at most once; finalization
 does not enter diagnosis, quota recovery or cross-vendor fallback. A partial
-artifact requires the parent to judge coverage before using it.
+artifact requires the parent to judge coverage before using it. Narrow the source
+or question and start fresh with uncovered scope; never retry unchanged.
 
 ## Build workers
 
