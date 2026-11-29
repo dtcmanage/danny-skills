@@ -1,8 +1,7 @@
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $scriptPath = Join-Path $PSScriptRoot '../check-ai-item-exits.ps1'
-$scratchRoot = Join-Path $HOME '.cache/ai15-own-transcript'
-$fixture = Join-Path $scratchRoot ('ai-item-exits-' + [guid]::NewGuid().ToString('N'))
+$fixture = Join-Path ([IO.Path]::GetTempPath()) ('ai-item-exits-' + [guid]::NewGuid().ToString('N'))
 [void][IO.Directory]::CreateDirectory($fixture)
 $transcript = Join-Path $fixture 'session.jsonl'
 $passed = 0
@@ -216,8 +215,8 @@ try {
     $listener.Close()
     if ($null -ne $server) { $server.Dispose() }
     $resolved = [IO.Path]::GetFullPath($fixture)
-    $tempPrefix = [IO.Path]::GetFullPath($scratchRoot).TrimEnd('\', '/') + [IO.Path]::DirectorySeparatorChar
-    if (-not $resolved.StartsWith($tempPrefix, [StringComparison]::OrdinalIgnoreCase)) { throw 'Fixture cleanup escaped scratch root.' }
+    $tempPrefix = [IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\', '/') + [IO.Path]::DirectorySeparatorChar
+    if (-not $resolved.StartsWith($tempPrefix, [StringComparison]::OrdinalIgnoreCase)) { throw 'Fixture cleanup escaped temp root.' }
     Remove-Item -LiteralPath $resolved -Recurse -Force
 }
 # The backstop that runs this check must consult the full open-item and owner inventory.
