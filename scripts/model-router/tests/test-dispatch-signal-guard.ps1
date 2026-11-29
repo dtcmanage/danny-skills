@@ -11,6 +11,11 @@ $repo = (Resolve-Path (Join-Path $PSScriptRoot '../../..')).Path
 $temp = Join-Path ([IO.Path]::GetTempPath()) ('dispatch-signal-' + [guid]::NewGuid().ToString('N'))
 [IO.Directory]::CreateDirectory($temp) | Out-Null
 try {
+    foreach ($code in @(143,-15)) { Check ((Get-DispatchWorkerStop $code).signal -eq 'SIGTERM') "SIGTERM exit representation $code" }
+    foreach ($code in @(137,-9)) { Check ((Get-DispatchWorkerStop $code).signal -eq 'SIGKILL') "killed exit representation $code" }
+    foreach ($code in @(130,-1073741510,3221225786)) { Check ((Get-DispatchWorkerStop $code).signal -eq 'SIGINT') "interrupt exit representation $code" }
+    foreach ($code in @(0,1,2,124,128,255)) { Check ($null -eq (Get-DispatchWorkerStop $code)) "ordinary exit $code is not a signal" }
+    Check ($null -eq (Get-DispatchWorkerStop 137 -TimedOut $true)) 'timeout kill is not an intentional stop'
     # 1. The worker leads its own session and keeps the launched PID.
     $psi = [Diagnostics.ProcessStartInfo]::new('/bin/sh')
     foreach ($a in @('-c', 'echo "$$ $(ps -o sid= -p $$ | tr -d " ") $(ps -o pgid= -p $$ | tr -d " ")"')) { [void]$psi.ArgumentList.Add($a) }
@@ -68,6 +73,8 @@ exit 0
     Check ($back.worker_execution_result -eq 'success') 'worker result preserved'
     Check ($back.termination_signal -eq 'SIGTERM' -and $back.termination_received_utc -like '2026-11-29T07:04:15*') 'signal and time stamped'
     Check ($back.finished_utc -like '2026-11-29T07:14:49*') 'finish time kept'
+    $rec = Set-DispatchTerminatedEvidence -Path $prov -Receipt ([pscustomobject]@{ signal = 'SIGTERM'; received_utc = '2026-11-29T07:04:15Z' })
+    Check ($rec.worker_execution_result -eq 'success') 'repeated stamp preserves original worker result'
 }
 finally { Remove-Item -LiteralPath $temp -Recurse -Force -ErrorAction SilentlyContinue }
 Write-Host "dispatch signal guard: $checks checks passed"

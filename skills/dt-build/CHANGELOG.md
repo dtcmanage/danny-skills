@@ -1,5 +1,9 @@
 # dt-build — CHANGELOG
 
+## 2.71.10
+
+- Treat model router signal stops as terminal without retry or fallback; correct shared dispatch ownership.
+
 ## 2.71.9
 
 - Model router bench discards abandoned stream attempts while preserving spend and forbidding tool calls.

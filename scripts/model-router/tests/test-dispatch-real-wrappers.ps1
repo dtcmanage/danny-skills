@@ -1,4 +1,4 @@
-param([switch]$RecoveryOnly, [switch]$EvidenceOnly, [switch]$SnapshotOnly)
+param([switch]$RecoveryOnly, [switch]$EvidenceOnly, [switch]$SnapshotOnly, [switch]$StopOnly)
 foreach ($name in @('DT_JOB_ID','DT_JOB_DIR','DT_BUILD_COORDINATOR_ID')) { Remove-Item -LiteralPath ('Env:'+$name) -ErrorAction SilentlyContinue }
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
@@ -114,6 +114,10 @@ $script:RouterDiagnosisHttp = {
     $defaultApprovedRoster=Get-Content (Join-Path $env:M04_REPO_ROOT 'references/model-router/default-roster.json') -Raw | ConvertFrom-Json
     $defaultApprovedRoster.jobs.coder.PSObject.Properties.Remove('first_vendor_pin')
     $defaultApprovedRoster.approved=$true; $defaultApprovedRoster.approved_at='2026-11-05T00:00:00Z'
+    if ($StopOnly) {
+        . (Join-Path $PSScriptRoot 'dispatch-intentional-stop-cases.ps1')
+        return
+    }
     if (-not $RecoveryOnly -and -not $EvidenceOnly) {
         $lockedPath=Join-Path $repo 'held-open.log'
         [IO.File]::WriteAllText($lockedPath,'same content')

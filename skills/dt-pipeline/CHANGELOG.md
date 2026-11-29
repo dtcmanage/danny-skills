@@ -1,5 +1,7 @@
 # dt-pipeline changelog
 
+- 0.2.3 (2026-11-29): Treat model router signal stops as terminal without retry or fallback; correct shared dispatch ownership.
+
 - 0.2.2 (2026-11-23): Build-state template adds the required plain-English status_line field.
 
 - 0.2.1 (2026-11-22): Report artifacts as backticked absolute paths (shared output contract).

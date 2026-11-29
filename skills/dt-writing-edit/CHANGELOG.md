@@ -1,5 +1,7 @@
 # dt-writing-edit changelog
 
+- 0.4.10 (2026-11-29): Treat model router signal stops as terminal without retry or fallback; correct shared dispatch ownership.
+
 - 0.4.9 (2026-11-29): Shared model router bench preserves usage while validating the accepted retry attempt.
 
 - 0.4.8 (2026-11-29): Workers launched through the shared worker-session helper run in their own process session on Linux, so a launcher group SIGTERM cannot orphan them; dispatch.ps1 traps SIGTERM, still collects the worker report and stamps provenance execution_result=terminated with signal and time.

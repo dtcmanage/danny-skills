@@ -295,7 +295,7 @@ function Write-RouterDispatchEvidence {
         actual_model = $ActualModel; usage = $Usage; independent_acceptance = (Get-DispatchValue $Record 'independent_acceptance')
         finished_utc = $finished
         duration_ms = if ($finished) { [long](([datetimeoffset]$finished - [datetimeoffset]$Context.started_utc).TotalMilliseconds) } else { $null }
-        execution_result = if ($null -ne $ExitCode) { if ($ExitCode -eq 0) { 'success' } else { 'failure' } } else { $null }
+        execution_result = if ((Get-DispatchValue $Record 'termination_signal') -and (Get-DispatchValue $Record 'execution_result') -in @('stopped','terminated')) { $Record.execution_result } elseif ($null -ne $ExitCode) { if ($ExitCode -eq 0) { 'success' } else { 'failure' } } else { $null }
     }
     foreach ($name in $fields.Keys) { $Record | Add-Member -Force -NotePropertyName $name -NotePropertyValue $fields[$name] }
     foreach ($name in @('selection_reason','override_reason','termination_reason','disclosure_line')) {

@@ -88,6 +88,8 @@ function Resolve-SkillRepoRoot {
 
 $repoRoot = Resolve-SkillRepoRoot
 . (Join-Path $repoRoot 'scripts/model-router/dispatch-evidence.ps1')
+. (Join-Path $repoRoot 'scripts/model-router/dispatch-signal-guard.ps1')
+$null = Register-DispatchSignalGuard
 $routerPick = $null
 trap { $failureRecord = $_; if (Get-Command Exit-RouterFrontierFailure -ErrorAction SilentlyContinue) { Exit-RouterFrontierFailure -FailureRecord $failureRecord }; throw $failureRecord }
 $DispatchContext = New-RouterDispatchContext -Context $DispatchContext -PromptPath $PromptPath -AdHoc:$AdHoc -Preflight:$Preflight -Project $ProjectPath -Category $Category -Attempt $Attempt -LogicalTaskId $LogicalTaskId -PriorDispatchId $PriorDispatchId -RequestedModel $Model -OverrideReason $(if ($Model) { $SelectionReason }) -ByNameQuote $(if ($ByNameRequest) { Get-RouterByNameQuote -Model $Model -SelectionReason $SelectionReason })
@@ -352,7 +354,14 @@ $repoRoot = Resolve-SkillRepoRoot
 . (Join-Path $repoRoot "scripts\security\redact-secrets.ps1")
 . (Join-Path $repoRoot "scripts\invoke-codex-process.ps1")
 # Child-process test seam: replace diagnosis network/clock and offline sleep together.
-$script:RouterDispatchSleep = { param([int]$Milliseconds) Start-Sleep -Milliseconds $Milliseconds }
+$script:RouterDispatchSleep = {
+    param([int]$Milliseconds)
+    while ($Milliseconds -gt 0 -and -not (Get-DispatchSignalReceipt)) {
+        $step = [Math]::Min(100, $Milliseconds)
+        Start-Sleep -Milliseconds $step
+        $Milliseconds -= $step
+    }
+}
 if ($env:DT_BUILD_DISPATCH_SEAMS) {
     [Console]::Error.WriteLine('DT_BUILD_DISPATCH_SEAMS_ACTIVE')
     . $env:DT_BUILD_DISPATCH_SEAMS
@@ -547,6 +556,7 @@ if (-not $temporaryOutput) {
     Write-RouterDispatchEvidence -Path $provenancePath -Record ([pscustomobject]@{resolved_model=$routerPick.model;lane='codex';effort=$Effort;difficulty=$resolvedDifficulty}) -Context $DispatchContext -Phase started
 }
 $exitCode = $null
+$timedOut = $false
 $actualModel = $null
 $actualUsage = $null
 
@@ -609,6 +619,10 @@ try {
 
     $readOnlyBefore = if ($verifyReadOnly) { Get-ReadOnlyTreeSnapshot -Root $projectRoot -IgnoreDir (Split-Path -Parent $OutputPath) } else { $null }
     :dispatch do {
+    $pendingStop = Get-DispatchWorkerStop -ExitCode 0
+    if ($pendingStop) {
+        throw "CODEX_INVOKE_STOPPED: $($pendingStop.signal). Redacted stream: $streamPath"
+    }
     $attemptStarted = [datetimeoffset](& $script:RouterDiagnosisClock)
     $diagnosis = $null
     $dispatchDiagnosis = $null
@@ -638,6 +652,11 @@ try {
     $stdinTask = $proc.StandardInput.WriteAsync($dispatchPrompt)
     $stdinClosed = $false
     while (-not $proc.HasExited -and (([datetimeoffset](& $script:RouterDiagnosisClock) - $dispatchStarted).TotalMilliseconds -lt $TimeoutMs)) {
+        if (Get-DispatchSignalReceipt) {
+            try { $proc.Kill($true) } catch { if (-not $proc.HasExited) { throw } }
+            [void]$proc.WaitForExit(5000)
+            break
+        }
         if (-not $stdinClosed -and $stdinTask.IsCompleted) {
             [void]$stdinTask.GetAwaiter().GetResult()
             $proc.StandardInput.Close()
@@ -656,6 +675,7 @@ try {
     $stderr = $completion.stderr
     foreach ($orphan in $completion.orphans_stopped) { $workerOrphansStopped.Add($orphan) }
     $exitCode = if ($timedOut) { 124 } else { $proc.ExitCode }
+    $workerStop = Get-DispatchWorkerStop -ExitCode $exitCode -TimedOut $timedOut
     $durationMs = [int][Math]::Round(((Get-Date) - $started).TotalMilliseconds)
     $streamText = Invoke-SecretRedaction -Text (($stdout, $stderr) -join "`n")
     # Read-only workers run with --json: stdout is then only CLI frames, and the session
@@ -711,7 +731,11 @@ try {
     $readOnlyChanged = if ($verifyReadOnly) {
         @(Get-ReadOnlyTreeChanges -Before $readOnlyBefore -After (Get-ReadOnlyTreeSnapshot -Root $projectRoot -IgnoreDir (Split-Path -Parent $OutputPath)))
     } else { @() }
-    if ($timedOut) {
+    if ($workerStop) {
+        $failureReason = "CODEX_INVOKE_STOPPED: $($workerStop.signal). Redacted stream: $streamPath"
+        $failureCategory = 'stopped'
+    }
+    elseif ($timedOut) {
         $failureReason = "CODEX_INVOKE_TIMEOUT: codex exec exceeded ${TimeoutMs}ms and its process tree was terminated. Redacted stream: $streamPath"
         $failureCategory = 'tooling'
     }
@@ -766,7 +790,7 @@ try {
     }
 
     $limitBlock = $null
-    if (-not $timedOut -and $exitCode -ne 0 -and -not $blockedReportDetail) {
+    if (-not $workerStop -and -not $timedOut -and $exitCode -ne 0 -and -not $blockedReportDetail) {
         # Without --json, codex exec writes progress and errors to stderr and only the final agent
         # message to stdout, so stdout is model text and never a source of error events. Read-only
         # workers run with --json, where the CLI reports errors only as structured stdout frames:
@@ -843,6 +867,7 @@ try {
         }
         else {
             $dispatchDiagnosis = Resolve-RouterDispatchFailure -Vendor codex -ErrorText $codexErrorText
+            if (Get-DispatchSignalReceipt) { continue dispatch }
             $diagnosis = $dispatchDiagnosis.verdict
             $failureCategory = 'environment'
             $attemptRecord.failure_category = $failureCategory
@@ -870,8 +895,10 @@ try {
                         $remaining = $TimeoutMs - (([datetimeoffset](& $script:RouterDiagnosisClock)) - $dispatchStarted).TotalMilliseconds
                         if ($remaining -le 0) { break }
                         & $script:RouterDispatchSleep ([int][Math]::Min(60000, $remaining))
+                        if (Get-DispatchSignalReceipt) { continue dispatch }
                         if ((([datetimeoffset](& $script:RouterDiagnosisClock)) - $dispatchStarted).TotalMilliseconds -ge $TimeoutMs) { break }
                         $dispatchDiagnosis = Resolve-RouterDispatchFailure -Vendor codex -ErrorText ''
+                        if (Get-DispatchSignalReceipt) { continue dispatch }
                     } while ($dispatchDiagnosis.verdict -eq 'offline')
                     if ($dispatchDiagnosis.verdict -ne 'offline' -and (([datetimeoffset](& $script:RouterDiagnosisClock)) - $dispatchStarted).TotalMilliseconds -lt $TimeoutMs) {
                         if ((([datetimeoffset](& $script:RouterDiagnosisClock)) - $outageStart).TotalMinutes -gt 5) {
@@ -1024,6 +1051,7 @@ try {
     if ($Preflight -and -not $result.pass) {
         Add-RouterPreflightOutcome -DispatchId $dispatchId -Repo $outcomeRepo -Tier $Tier -Lane 'codex' -Model $resolvedModel -Category $Category -Attempt $Attempt -FailureCategory $failureCategory -Diagnosis $diagnosis
     }
+    Set-DispatchWorkerStopFields -Record $result -Stop $workerStop
     if (-not $temporaryOutput) {
         Write-RouterDispatchEvidence -Path $provenancePath -Record $result -Context $DispatchContext -ExitCode $exitCode -ActualModel $actualModel -Usage $actualUsage
         $provenanceWritten = $true
@@ -1061,6 +1089,15 @@ catch {
             dispatch_attempts = @($dispatchAttempts.ToArray()); capacity_backoffs = @($capacityBackoffs.ToArray())
             single_dispatch = [bool]$SingleDispatch; single_dispatch_refused_branch = $singleDispatchRefused
             process_custody = $script:WorkerJobState; orphans_stopped = @($workerOrphansStopped.ToArray())
+        }
+        # A signal can break stdin or pipe collection before the normal exit-code read.
+        if ($proc -and $proc.HasExited -and -not $timedOut) { $exitCode = $proc.ExitCode }
+        $pendingStop = Get-DispatchWorkerStop -ExitCode $(if ($null -eq $exitCode) { 0 } else { $exitCode }) -TimedOut $timedOut
+        if ($pendingStop) {
+            if ($pendingStop.execution_result -eq 'terminated') { $exitCode = 143 }
+            $fallback.failure_category = 'stopped'
+            Set-DispatchWorkerStopFields -Record $fallback -Stop $pendingStop
+            foreach ($field in @('diagnosis','dispatch_diagnosis','backup_pick')) { $fallback | Add-Member -Force -NotePropertyName $field -NotePropertyValue $null }
         }
         Write-RouterDispatchEvidence -Path $provenancePath -Record $fallback -Context $DispatchContext -ExitCode $exitCode
     }

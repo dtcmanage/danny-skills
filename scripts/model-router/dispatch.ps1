@@ -112,6 +112,11 @@ function Invoke-RouterDispatch {
     # Refusals before a wrapper's try/finally are still terminal dispatch evidence.
     $invokeAdapter = {
         param($Vendor, $Arguments)
+        $receipt = Get-DispatchSignalReceipt
+        if ($receipt) {
+            $null = Set-DispatchTerminatedEvidence -Path $path -Receipt $receipt
+            return
+        }
         $beforeInvocation = [IO.File]::ReadAllText($path)
         try { & $WrapperInvoker $Vendor $Arguments }
         catch {
@@ -129,6 +134,12 @@ function Invoke-RouterDispatch {
     }
     & $invokeAdapter $vendor $adapter
     $row = Read-RouterDispatchEvidence -Path $path
+    $receipt = Get-DispatchSignalReceipt
+    if ($receipt) { $row = Set-DispatchTerminatedEvidence -Path $path -Receipt $receipt }
+    if (Test-DispatchIntentionalStop $row) {
+        if ($Json) { $row | ConvertTo-Json -Depth 40 } else { $row }
+        return
+    }
     $backup = Get-DispatchValue $row 'backup_pick'
     if ($backup -and $backup.status -eq 'ok' -and -not $Options['ReadExtract'] -and -not $Options['Lane'] -and -not $Options['SingleDispatch'] -and -not $frontierPick -and -not $env:DT_BUILD_RUN_PIN_VENDOR) {
         $context.fallback_reason = Get-DispatchValue $row 'failure_category'
@@ -152,7 +163,7 @@ function Invoke-RouterDispatch {
 if ($MyInvocation.InvocationName -ne '.') {
     if (-not $Live) { throw 'DISPATCH_LIVE_REQUIRED: model calls require -Live' }
     $options = @{}; foreach ($key in $PSBoundParameters.Keys) { $options[$key] = $PSBoundParameters[$key] }
-    # A SIGTERM to the launcher's group must not orphan the worker's report: keep running, then stamp it.
+    # Wrappers observe this receipt while waiting and stop their owned worker.
     $null = Register-DispatchSignalGuard
     $row = Invoke-RouterDispatch -Options $options
     $provenancePath = [IO.Path]::GetFullPath($OutputPath) + '.provenance.json'

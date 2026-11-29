@@ -142,5 +142,7 @@ try {
 }
 & pwsh -NoProfile -File (Join-Path $PSScriptRoot 'test-dispatch-real-wrappers.ps1')
 if ($LASTEXITCODE -ne 0) { throw 'Real-wrapper dispatch tests failed' }
+& pwsh -NoProfile -File (Join-Path $PSScriptRoot 'test-dispatch-real-wrappers.ps1') -StopOnly
+if ($LASTEXITCODE -ne 0) { throw 'Intentional-stop dispatch tests failed' }
 & python -m pytest (Join-Path $PSScriptRoot 'test_dispatch_read_guard.py') -n 4 --dist loadfile -q -rs
 if ($LASTEXITCODE -ne 0) { throw 'Read-guard smoke failed' }

@@ -1,4 +1,5 @@
 {
+  "scripts/model-router/tests/dispatch-intentional-stop-cases.ps1": {"consumers": ["dt-build"], "summary_token": "model router"},
   "scripts/model-router/dispatch-signal-guard.ps1": {"consumers": ["dt-build"], "summary_token": "model router"},
   "scripts/model-router/tests/test-dispatch-signal-guard.ps1": {"consumers": [], "summary_token": "model router"},
   "scripts/worker-session.ps1": {"consumers": ["dt-build", "dt-review", "dt-image-gen", "dt-writing-draft", "dt-writing-edit"], "summary_token": "worker session isolation"},
@@ -26,7 +27,7 @@
   "scripts/model-router/tests/dispatch-wrapper-lane-cases.ps1": {"consumers": ["dt-build"], "summary_token": "model router"},
   "scripts/model-router/tests/test-dispatch.ps1": {"consumers": [], "summary_token": "model router"},
   "scripts/model-router/dispatch-evidence.ps1": {"consumers": ["dt-build"], "summary_token": "model router"},
-  "scripts/model-router/dispatch.ps1": {"consumers": ["dt-build"], "summary_token": "model router"},
+  "scripts/model-router/dispatch.ps1": {"consumers": ["dt-build", "dt-pipeline", "dt-writing-draft", "dt-writing-edit"], "summary_token": "model router"},
   "scripts/model-router/tests/fixtures/dispatch-fake-cli.ps1": {"consumers": ["dt-build"], "summary_token": "model router"},
   "scripts/model-router/tests/test-dispatch-real-wrappers.ps1": {"consumers": ["dt-build"], "summary_token": "model router"},
   "scripts/model-router/tests/test_dispatch_read_guard.py": {"consumers": ["dt-build"], "summary_token": "model router"},
