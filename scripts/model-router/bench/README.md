@@ -52,8 +52,9 @@ token. It sends no alerts and changes no runner, trigger, roster, or live state.
 
 On CT202, run the router Python suite with the standard build-test interpreter
 (`/home/danny/.local/share/build-test-venv/bin/python`), which supplies pytest,
-FastAPI, Pydantic and HTTPX. The default workspace `python3` lacks the endpoint
-grader dependencies. Install the locked UI harness dependencies in each worktree;
+FastAPI, Pydantic and HTTPX. The nightly workspace interpreter is provisioned
+separately; use the build-test interpreter to match the release gate. Install the
+locked UI harness dependencies in each worktree;
 do not link another checkout's `node_modules`.
 
 ```bash
