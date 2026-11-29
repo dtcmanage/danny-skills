@@ -1,5 +1,7 @@
 # dt-session-audit changelog
 
+- 0.9.4 (2026-11-29): Resolve only the current Codex or Claude transcript; reject missing identities and ambiguous matches.
+
 - 0.9.3 (2026-11-27): Check all open items and live owners before handoff or creation and keep hygiene within session scope.
 
 - 0.9.2 (2026-11-27): Close automatically in the same turn after audit and upload unless Danny has a decision or asked to keep the session open; never ask for close confirmation.

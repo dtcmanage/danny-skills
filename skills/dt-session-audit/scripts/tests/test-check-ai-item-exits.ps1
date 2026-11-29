@@ -1,14 +1,18 @@
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $scriptPath = Join-Path $PSScriptRoot '../check-ai-item-exits.ps1'
-$fixture = Join-Path ([IO.Path]::GetTempPath()) ('ai-item-exits-' + [guid]::NewGuid().ToString('N'))
+$scratchRoot = Join-Path $HOME '.cache/ai15-own-transcript'
+$fixture = Join-Path $scratchRoot ('ai-item-exits-' + [guid]::NewGuid().ToString('N'))
 [void][IO.Directory]::CreateDirectory($fixture)
 $transcript = Join-Path $fixture 'session.jsonl'
 $passed = 0
 $failed = 0
 $originalConfigDir = $env:CLAUDE_CONFIG_DIR
 $originalSessionIds = @($env:CLAUDE_SESSION_ID, $env:CLAUDE_CODE_SESSION_ID)
-# The suite itself may run inside a Claude session; start with no ambient session id.
+$originalCodex = @($env:CODEX_THREAD_ID, $env:CODEX_HOME)
+# The suite may run inside either agent; isolate all ambient identities and roots.
+$env:CODEX_THREAD_ID = $null
+$env:CODEX_HOME = Join-Path $fixture 'codex'
 $env:CLAUDE_SESSION_ID = $null
 $env:CLAUDE_CODE_SESSION_ID = $null
 
@@ -22,6 +26,10 @@ function Set-Transcript([object[]]$Records) {
 }
 function Invoke-Check {
     & $scriptPath -TranscriptPath $transcript -BaseUrl $baseUrl -Json | ConvertFrom-Json
+}
+function Assert-DiscoveryFailure([string]$Name) {
+    $output = @(& pwsh -NoProfile -File $scriptPath -BaseUrl $baseUrl -Json 2>&1)
+    Assert-Check ($LASTEXITCODE -eq 2 -and ($output -join ' ') -match 'TRANSCRIPT_NOT_FOUND') $Name
 }
 
 $listener = [Net.HttpListener]::new()
@@ -108,33 +116,75 @@ try {
         Copy-Item $transcript $old
         Set-Transcript @(@{timestamp='2026-11-16T10:00:00Z'; role='user'; content="Command Center item #12 (permanent id 123), workstation Tech HQ.`nContinue."})
         Copy-Item $transcript $current
-        (Get-Item $old).LastWriteTimeUtc = [datetime]::UtcNow.AddMinutes(-10)
-        (Get-Item $current).LastWriteTimeUtc = [datetime]::UtcNow.AddMinutes(-5)
+        (Get-Item $old).LastWriteTimeUtc = [datetime]'2026-11-16T09:00:00Z'
+        (Get-Item $current).LastWriteTimeUtc = [datetime]'2026-11-16T09:05:00Z'
         Set-Transcript @(@{timestamp='2026-11-16T10:00:00Z'; role='user'; content='Work on #16.'})
         Copy-Item $transcript (Join-Path $projectDir 'nested/newest.jsonl')
-        $discoveredErr = Join-Path $fixture 'discover.err'
-        $discovered = & pwsh -NoProfile -File $scriptPath -BaseUrl $baseUrl -Json 2> $discoveredErr | ConvertFrom-Json
-        Assert-Check (($discovered.touched_items -join ',') -eq '12' -and $discovered.findings.Count -eq 1) 'without a session id, discovers newest main transcript, Run header and encoded cwd; excludes a newer nested transcript'
-        Assert-Check ([string](Get-Content $discoveredErr -Raw) -match '(?s)WARNING: no session id.*current\.jsonl') 'newest-file fallback warns and names the chosen file'
+        Assert-DiscoveryFailure 'without identity, refuses unrelated main and nested transcripts'
+        $env:CLAUDE_SESSION_ID = 'current'
+        $discovered = & $scriptPath -BaseUrl $baseUrl -Json | ConvertFrom-Json
+        Assert-Check (($discovered.touched_items -join ',') -eq '12' -and $discovered.findings.Count -eq 1) 'exact Claude transcript preserves Run header and encoded cwd; excludes nested transcript'
+        $env:CLAUDE_SESSION_ID = $null
         $explicit = Invoke-Check
         Assert-Check (($explicit.touched_items -join ',') -eq '16') 'explicit path overrides automatic discovery'
 
         # A session id picks its own transcript even when another session's file is newer.
         $mine = Join-Path $projectDir 'aaaa1111-2222-3333-4444-555566667777.jsonl'
         Copy-Item $old $mine
-        (Get-Item $mine).LastWriteTimeUtc = [datetime]::UtcNow.AddMinutes(-30)
+        (Get-Item $mine).LastWriteTimeUtc = [datetime]'2026-11-16T08:00:00Z'
         foreach ($var in @('CLAUDE_SESSION_ID', 'CLAUDE_CODE_SESSION_ID')) {
             Set-Item "env:$var" 'aaaa1111-2222-3333-4444-555566667777'
             $byId = & $scriptPath -BaseUrl $baseUrl -Json | ConvertFrom-Json
             Assert-Check ($byId.touched_items.Count -eq 0) "$var selects the session's own transcript over a newer one"
             Set-Item "env:$var" $null
         }
+        $env:CLAUDE_SESSION_ID = 'aaaa1111-2222-3333-4444-555566667777'
+        $env:CLAUDE_CODE_SESSION_ID = 'current'
+        Assert-Check ((& $scriptPath -BaseUrl $baseUrl -Json | ConvertFrom-Json).touched_items.Count -eq 0) 'primary Claude identity precedes fallback identity'
+
+        $env:CODEX_THREAD_ID = '019abcde-1234-5678-9abc-123456789abc'
+        $dated = Join-Path $env:CODEX_HOME 'sessions/2026/11/16'
+        [void][IO.Directory]::CreateDirectory($dated)
+        $rollout = Join-Path $dated "rollout-2026-11-16T10-00-00-$env:CODEX_THREAD_ID.jsonl"
+        Copy-Item $old $rollout
+        (Get-Item $rollout).LastWriteTimeUtc = [datetime]'2026-11-16T07:00:00Z'
+        $decoy = Join-Path $dated 'rollout-2026-11-16T11-00-00-019abcde-1234-5678-9abc-ffffffffffff.jsonl'
+        Copy-Item $current $decoy
+        (Get-Item $decoy).LastWriteTimeUtc = [datetime]'2026-11-16T11:00:00Z'
+        $own = & $scriptPath -BaseUrl $baseUrl -Json | ConvertFrom-Json
+        Assert-Check ($own.touched_items.Count -eq 0) 'Codex own dated rollout wins over newer rollouts and both Claude ids'
+        Assert-Check ((Invoke-Check).touched_items -join ',' -eq '16') 'explicit path overrides Codex and Claude identities'
+        $duplicateDir = Join-Path $env:CODEX_HOME 'sessions/2026/11/17'
+        [void][IO.Directory]::CreateDirectory($duplicateDir)
+        $duplicate = Join-Path $duplicateDir ([IO.Path]::GetFileName($rollout))
+        Copy-Item $rollout $duplicate
+        Assert-DiscoveryFailure 'duplicate Codex rollouts fail closed across dated folders'
+        Remove-Item -LiteralPath $duplicate
+        $env:CODEX_THREAD_ID = '019abcde-1234-5678-9abc-000000000000'
+        Assert-DiscoveryFailure 'missing Codex thread never falls back to Claude decoys'
+        foreach ($invalid in @('*', '../current', '019abcde-1234-5678-9abc-123456789ab?')) {
+            $env:CODEX_THREAD_ID = $invalid
+            Assert-DiscoveryFailure "invalid Codex id is rejected before globbing: $invalid"
+        }
+        Assert-Check ((Invoke-Check).touched_items -join ',' -eq '16') 'explicit path remains authoritative with invalid Codex identity'
+        $env:CODEX_THREAD_ID = $null
+        $env:CLAUDE_SESSION_ID = $null
+        $env:CLAUDE_CODE_SESSION_ID = $null
         # Run from another directory (e.g. the skill folder): the id still finds the transcript.
         Push-Location $fixture
         try {
             $env:CLAUDE_CODE_SESSION_ID = 'aaaa1111-2222-3333-4444-555566667777'
             $elsewhere = & $scriptPath -BaseUrl $baseUrl -Json | ConvertFrom-Json
             Assert-Check ($elsewhere.touched_items.Count -eq 0) 'session id finds the transcript from another working directory'
+            $otherProject = Join-Path "$env:CLAUDE_CONFIG_DIR/projects" 'another-project'
+            [void][IO.Directory]::CreateDirectory($otherProject)
+            $duplicateClaude = Join-Path $otherProject ([IO.Path]::GetFileName($mine))
+            Copy-Item $mine $duplicateClaude
+            Assert-DiscoveryFailure 'ambiguous Claude cross-project matches fail closed'
+            Push-Location $projectCwd
+            try { Assert-DiscoveryFailure 'ambiguous Claude matches fail closed even in original cwd' }
+            finally { Pop-Location }
+            Remove-Item -LiteralPath $duplicateClaude
             $env:CLAUDE_CODE_SESSION_ID = 'ffff0000-0000-0000-0000-000000000000'
             $unknown = @(& pwsh -NoProfile -File $scriptPath -BaseUrl $baseUrl -Json 2>&1)
             Assert-Check ($LASTEXITCODE -ne 0 -and ($unknown -join ' ') -match 'TRANSCRIPT_NOT_FOUND.*ffff0000') 'unknown session id fails with TRANSCRIPT_NOT_FOUND, never another file'
@@ -161,11 +211,13 @@ try {
     $env:CLAUDE_CONFIG_DIR = $originalConfigDir
     $env:CLAUDE_SESSION_ID = $originalSessionIds[0]
     $env:CLAUDE_CODE_SESSION_ID = $originalSessionIds[1]
+    $env:CODEX_THREAD_ID = $originalCodex[0]
+    $env:CODEX_HOME = $originalCodex[1]
     $listener.Close()
     if ($null -ne $server) { $server.Dispose() }
     $resolved = [IO.Path]::GetFullPath($fixture)
-    $tempPrefix = [IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\', '/') + [IO.Path]::DirectorySeparatorChar
-    if (-not $resolved.StartsWith($tempPrefix, [StringComparison]::OrdinalIgnoreCase)) { throw 'Fixture cleanup escaped temp root.' }
+    $tempPrefix = [IO.Path]::GetFullPath($scratchRoot).TrimEnd('\', '/') + [IO.Path]::DirectorySeparatorChar
+    if (-not $resolved.StartsWith($tempPrefix, [StringComparison]::OrdinalIgnoreCase)) { throw 'Fixture cleanup escaped scratch root.' }
     Remove-Item -LiteralPath $resolved -Recurse -Force
 }
 # The backstop that runs this check must consult the full open-item and owner inventory.

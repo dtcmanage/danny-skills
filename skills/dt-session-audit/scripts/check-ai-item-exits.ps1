@@ -9,38 +9,44 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
 function Stop-TranscriptNotFound([string]$Detail) {
-    [Console]::Error.WriteLine("TRANSCRIPT_NOT_FOUND: $Detail Run from the session's own working directory or pass -TranscriptPath.")
+    [Console]::Error.WriteLine("TRANSCRIPT_NOT_FOUND: $Detail Supply the session's identity and transcript root, or pass -TranscriptPath.")
     exit 2
 }
 
 if ($TranscriptPath) {
     if (-not (Test-Path -LiteralPath $TranscriptPath -PathType Leaf)) { Stop-TranscriptNotFound "no transcript at $TranscriptPath." }
+} elseif ($env:CODEX_THREAD_ID) {
+    # A Codex identity is authoritative, even when Claude ids are inherited.
+    $threadId = $env:CODEX_THREAD_ID
+    if ($threadId -notmatch '^[A-Fa-f0-9]{8}(-[A-Fa-f0-9]{4}){3}-[A-Fa-f0-9]{12}$') {
+        Stop-TranscriptNotFound "Codex thread id '$threadId' is not a rollout id."
+    }
+    $codexHome = $env:CODEX_HOME
+    if (-not $codexHome) { $codexHome = Join-Path $HOME '.codex' }
+    $sessionsDir = Join-Path $codexHome 'sessions'
+    $matches = @(Get-ChildItem -LiteralPath $sessionsDir -Filter "rollout-*-$threadId.jsonl" -File -Recurse -ErrorAction SilentlyContinue)
+    if ($matches.Count -ne 1) {
+        Stop-TranscriptNotFound "expected one rollout for Codex thread $threadId under $sessionsDir; found $($matches.Count)."
+    }
+    $TranscriptPath = $matches[0].FullName
 } else {
     $configDir = $env:CLAUDE_CONFIG_DIR
     if (-not $configDir) { $configDir = Join-Path $HOME '.claude' }
     $projectsDir = Join-Path $configDir 'projects'
-    $projectName = (Get-Location).Path -replace '[^a-zA-Z0-9]', '-'
-    $projectDir = Join-Path $projectsDir $projectName
     # Many sessions share one project folder, so the session id is the only safe key.
     $sessionId = @($env:CLAUDE_SESSION_ID, $env:CLAUDE_CODE_SESSION_ID) | Where-Object { $_ } | Select-Object -First 1
     if ($sessionId) {
         if ($sessionId -notmatch '^[A-Za-z0-9-]+$') { Stop-TranscriptNotFound "session id '$sessionId' is not a transcript name." }
-        $byId = Join-Path $projectDir "$sessionId.jsonl"
-        if (-not (Test-Path -LiteralPath $byId -PathType Leaf)) {
-            # The session may have started in another directory; ids are unique across project folders.
-            $byId = Get-ChildItem -LiteralPath $projectsDir -Directory -ErrorAction SilentlyContinue |
-                ForEach-Object { Join-Path $_.FullName "$sessionId.jsonl" } |
-                Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
+        # The cwd may have changed. Search direct project children, requiring a unique identity.
+        $byId = @(Get-ChildItem -LiteralPath $projectsDir -Directory -ErrorAction SilentlyContinue |
+            ForEach-Object { Join-Path $_.FullName "$sessionId.jsonl" } |
+            Where-Object { Test-Path -LiteralPath $_ -PathType Leaf })
+        if ($byId.Count -ne 1) {
+            Stop-TranscriptNotFound "expected one transcript for session $sessionId under $projectsDir; found $($byId.Count)."
         }
-        if (-not $byId) { Stop-TranscriptNotFound "no transcript for session $sessionId under $projectsDir." }
-        $TranscriptPath = $byId
+        $TranscriptPath = $byId[0]
     } else {
-        # Main transcripts are direct children; never select files in nested folders.
-        $newest = Get-ChildItem -LiteralPath $projectDir -Filter '*.jsonl' -File -ErrorAction SilentlyContinue |
-            Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 1
-        if ($null -eq $newest) { Stop-TranscriptNotFound "no session id in the environment and no transcript in $projectDir." }
-        $TranscriptPath = $newest.FullName
-        [Console]::Error.WriteLine("WARNING: no session id in the environment; using the newest transcript in the project folder, which may belong to another session: $TranscriptPath")
+        Stop-TranscriptNotFound 'no Codex or Claude session id in the environment.'
     }
 }
 
