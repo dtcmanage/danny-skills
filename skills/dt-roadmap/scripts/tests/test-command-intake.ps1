@@ -133,7 +133,7 @@ try {
         @{ n = 'orig-bash-artifact'; a = 'Run `Bash(cd backend && python -m pytest tests/test_a.py -q)`; `tests/test_a.py`.'; p = 'Run `Bash(cd backend && python -m pytest tests/test_a.py -q)`; `tests/test_a.py` for M01.'; want = @('VERIFICATION_UNSUPPORTED_COMMAND_WRAPPER', 'VERIFICATION_NO_EXECUTABLE_COMMAND') },
         @{ n = 'wrapper-sibling'; a = $good; p = 'Run `Bash(pytest tests/test_a.py)`; `python3 -m pytest tests/test_a.py` for M01.'; want = @('VERIFICATION_UNSUPPORTED_COMMAND_WRAPPER') },
         @{ n = 'preamble-sibling'; a = $good; p = 'Run `cd backend && pytest -q`; `pytest tests/test_a.py` for M01.'; want = @('VERIFICATION_UNSUPPORTED_COMMAND_WRAPPER') },
-        @{ n = 'inline-inner-pytest'; a = $good; p = 'Run Bash(cd backend && pytest tests/test_a.py) for M01.'; want = @('VERIFICATION_UNSUPPORTED_COMMAND_WRAPPER') },
+        @{ n = 'inline-inner-pytest'; a = $good; p = 'Run Bash(cd backend && pytest tests/test_a.py) for M01.'; want = @('VERIFICATION_UNSUPPORTED_COMMAND_WRAPPER', 'VERIFICATION_NO_EXECUTABLE_COMMAND') },
         @{ n = 'acceptance-wrapper'; a = 'Run `Bash(npm test)`.'; p = $good; want = @('VERIFICATION_UNSUPPORTED_COMMAND_WRAPPER') },
         @{ n = 'artifact-only'; a = 'Covers `tests/test_a.py`.'; p = 'Inspect `tests/test_a.py` for M01.'; want = @('VERIFICATION_NO_EXECUTABLE_COMMAND') },
         @{ n = 'acceptance-only-command'; a = $good; p = 'Inspect `tests/test_a.py` for M01.'; want = @('VERIFICATION_NO_EXECUTABLE_COMMAND') },
@@ -148,9 +148,9 @@ try {
         $got = @($named | Where-Object { @(Errors-Named $v $_).Count -gt 0 })
         Check ((($got | Sort-Object) -join ',') -eq ((@($c.want) | Sort-Object) -join ',') -and ($v.exit -eq $(if ($c.want.Count) { 1 } else { 0 }))) "validator $($c.n): want [$($c.want -join ',')] got [$($got -join ',')] exit $($v.exit)"
     }
-    # The inline case is the masking hazard: the extractor alone lifts the inner pytest.
+    # Unmarked prose is outside the current extraction contract; the wrapper check still fails closed.
     $inner = Extract-NamedArtifacts -Text 'Run Bash(cd backend && pytest tests/test_a.py) for M01.'
-    Check (@($inner.commands) -contains 'pytest tests/test_a.py') 'extractor alone lifts the inner pytest (why the wrapper check is needed)'
+    Check (@($inner.commands).Count -eq 0) 'extractor ignores the inner pytest in unmarked wrapper prose'
 
     # --- dt-build gate on the original and commandless fixtures ---------------------------------
     $tree = Join-Path $root 'tree'

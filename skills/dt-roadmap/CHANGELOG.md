@@ -1,5 +1,9 @@
 # dt-roadmap Changelog
 
+## 1.5.5
+
+- Reject unsupported verification wrappers at production and intake; require executable procedure commands and prove quoted paths with disposable fixtures.
+
 ## 1.5.4
 
 - Share explicit verification-command extraction with dt-build so unmarked roadmap prose cannot become executable checks.
