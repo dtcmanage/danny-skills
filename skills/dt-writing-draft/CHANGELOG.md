@@ -1,5 +1,7 @@
 # dt-writing-draft changelog
 
+- 0.3.9 (2026-11-29): Shared model router bench handles retried streams and records safe rejection shapes.
+
 - 0.3.8 (2026-11-29): Workers launched through the shared worker-session helper run in their own process session on Linux, so a launcher group SIGTERM cannot orphan them; dispatch.ps1 traps SIGTERM, still collects the worker report and stamps provenance execution_result=terminated with signal and time.
 
 - 0.3.7 (2026-11-29): Apply shared model worker session isolation and report-only worker prompts.

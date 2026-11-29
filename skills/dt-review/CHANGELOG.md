@@ -1,5 +1,7 @@
 # dt-review changelog
 
+- 1.19.9 (2026-11-29): Model router bench validates the accepted response after a stream retry and retains abandoned usage.
+
 - 1.19.8 (2026-11-29): Workers launched through the shared worker-session helper run in their own process session on Linux, so a launcher group SIGTERM cannot orphan them; dispatch.ps1 traps SIGTERM, still collects the worker report and stamps provenance execution_result=terminated with signal and time.
 
 - 1.19.7 (2026-11-29): Isolate review and preflight child environments and emit report-only reviewer prompts while preserving transport bytes.

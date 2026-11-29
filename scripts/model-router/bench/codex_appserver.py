@@ -154,6 +154,25 @@ def schema_comparison(command: list[str]) -> dict[str, Any]:
     return {'installed_count': len(installed), 'new_methods': sorted(installed - known)}
 
 
+def safe_raw_item_shape(item: Any) -> dict[str, Any]:
+    """Schema names only; hash unknown names and never retain item values."""
+    types = {'message', 'reasoning', 'additional_tools', 'other', 'function_call',
+             'custom_tool_call', 'web_search_call', 'computer_call', 'local_shell_call',
+             'function_call_output', 'custom_tool_call_output', 'tool_search_call',
+             'tool_search_output', 'image_generation_call', 'compaction',
+             'configuration_update', 'compaction_trigger', 'context_compaction', 'agent_message'}
+    keys = {'type', 'id', 'role', 'content', 'phase', 'status', 'summary', 'encrypted_content',
+            'tools', 'internal_chat_message_metadata_passthrough', 'name', 'arguments',
+            'call_id', 'input', 'output', 'action'}
+    if not isinstance(item, dict):
+        return {'item_type': type(item).__name__, 'type': None, 'keys': []}
+    kind = item.get('type')
+    return {'item_type': 'dict', 'type': kind if isinstance(kind, str) and kind in types else 'UNKNOWN',
+            'type_sha256': hashlib.sha256(kind.encode()).hexdigest() if isinstance(kind, str) else None,
+            'keys': sorted(key if key in keys else 'sha256:' + hashlib.sha256(key.encode()).hexdigest()
+                           for key in item)}
+
+
 def safe_event_shape(message: dict[str, Any]) -> dict[str, Any]:
     """Bounded shape only: no values, raw metadata, unknown field names or warning text."""
     known = json.loads(Path(__file__).with_name('appserver-methods.json').read_text())
@@ -601,10 +620,11 @@ def _run(command: list[str], request: dict[str, Any], cwd: Path,
     measured = None
     cumulative = None
     responses = {}
+    abandoned_responses = []
     pending_error = None
     verified_model = None
     def retained_usage():
-        raw = [x for x in responses.values() if x is not None]
+        raw = [x for x in [*abandoned_responses, *responses.values()] if x is not None]
         raw_sum = {k: sum(x[k] for x in raw) for k in ('input','cached_input','cache_write','output')} if raw else None
         # Sources overlap: use the stronger observed lower bound, never add them.
         if raw_sum is None: return cumulative
@@ -653,10 +673,24 @@ def _run(command: list[str], request: dict[str, Any], cwd: Path,
         raw_invalid = False
         raw_invalid_reason = None
         host_declaration_seen = False
+        host_declaration_item = None
         usage_invalid = False
         raw_answer = None
         cumulative_seen = False
         host_warning_seen = False
+        retry_count = 0
+        retry_usage_baseline = None
+        retry_cumulative_baseline = None
+        response_ids = set()
+        protocol_invalid = False
+        last_usage = None
+        abandoned_usage_partial = False
+        def reject_raw(item: Any) -> None:
+            rejected = server.protocol_diagnostics.setdefault('raw_rejected', [])
+            # Stop at the bound, rather than receiving unlogged rejections.
+            if len(rejected) >= 128:
+                raise BoundaryError('raw rejection identity limit')
+            rejected.append({'attempt': retry_count + 1, **safe_raw_item_shape(item)})
         weekly_limits: dict[str, Any] | None = None
         while True:
             event = server.events.pop(0) if server.events else server.receive()
@@ -690,6 +724,27 @@ def _run(command: list[str], request: dict[str, Any], cwd: Path,
                 if not any(model_identity(params.get(key)) for key in ('fromModel', 'toModel')):
                     raise BoundaryError('malformed model reroute')
                 raise BoundaryError('model rerouted; comparison invalid', {'from_model': model_identity(params.get('fromModel')), 'to_model': model_identity(params.get('toModel')), 'comparison_valid': False})
+            if method == 'error':
+                # _receive accepts only willRetry:true. Bind it above before dropping
+                # evidence: raw items have no response ID in Codex 0.171.
+                retry_count += 1
+                if retry_count > 5:  # OpenAI provider's default stream_max_retries.
+                    raise BoundaryError('stream retry limit exceeded')
+                retry_usage_baseline = retained_usage()
+                attempt_usage_observed = bool(responses) or (cumulative_seen and cumulative is not None
+                    and cumulative != retry_cumulative_baseline)
+                abandoned_usage_partial |= usage_invalid or not attempt_usage_observed
+                retry_cumulative_baseline = cumulative
+                server.protocol_diagnostics.setdefault('retried_attempts', []).append({
+                    'attempt': retry_count, 'response_count': len(responses),
+                    'usage': retry_usage_baseline, 'raw_invalid': raw_invalid})
+                abandoned_responses.extend(responses.values())
+                responses = {}
+                final = raw_answer = raw_invalid_reason = last_usage = None
+                raw_invalid = host_declaration_seen = usage_invalid = cumulative_seen = False
+                host_declaration_item = None
+                measured = retained_usage()
+                continue
             if method.startswith('item/') and method not in ('item/started', 'item/completed'):
                 required_id(params.get('itemId'))
                 if method != 'item/reasoning/summaryPartAdded' and not isinstance(params.get('delta'), str):
@@ -716,7 +771,9 @@ def _run(command: list[str], request: dict[str, Any], cwd: Path,
             if method == 'rawResponseItem/completed':
                 item = params.get('item')
                 kind = item.get('type') if isinstance(item, dict) else None
-                if kind in ('function_call', 'custom_tool_call', 'web_search_call', 'computer_call', 'local_shell_call'):
+                if kind in ('function_call', 'custom_tool_call', 'web_search_call', 'computer_call',
+                            'local_shell_call', 'tool_search_call', 'image_generation_call'):
+                    reject_raw(item)
                     raise BoundaryError('tool or unsupported item forbidden')
                 # Validate the declaration now, but defer the warning requirement until
                 # completion: thread/start notifications may be buffered before the turn.
@@ -724,6 +781,8 @@ def _run(command: list[str], request: dict[str, Any], cwd: Path,
                     controls_verified=server.controls_verified, disabled_host_warning=True)
                 if (set(params) != {'threadId','turnId','item'} or not valid
                         or (kind == 'additional_tools' and host_declaration_seen)):
+                    reject_raw(item)
+                    protocol_invalid |= set(params) != {'threadId','turnId','item'}
                     raw_invalid = True
                     if raw_invalid_reason is None:
                         label = kind if kind in ('message', 'reasoning', 'additional_tools',
@@ -731,25 +790,34 @@ def _run(command: list[str], request: dict[str, Any], cwd: Path,
                         raw_invalid_reason = 'raw_item_invalid:' + label
                 elif kind == 'additional_tools':
                     host_declaration_seen = True
+                    host_declaration_item = item
                 elif item.get('type') == 'message' and item.get('role') == 'assistant' and item.get('phase') == 'final_answer':
                     text = ''.join(x['text'] for x in item['content'])
                     if raw_answer is not None:
+                        reject_raw(item)
                         raw_invalid = True
                         raw_invalid_reason = raw_invalid_reason or 'answer_mismatch'
                     raw_answer = text
             if method == 'rawResponse/completed':
-                if set(params) - {'threadId','turnId','responseId','usage','usageMetadata'}: raw_invalid = True
-                if len(responses) >= 128: raise BoundaryError('response identity limit')
+                if set(params) - {'threadId','turnId','responseId','usage','usageMetadata'}:
+                    protocol_invalid = raw_invalid = True
+                if len(response_ids) >= 128: raise BoundaryError('response identity limit')
                 response_id = required_id(params.get('responseId'))
                 raw_usage = params.get('usage')
-                if response_id in responses or not isinstance(raw_usage, dict):
+                if response_id in response_ids:
+                    protocol_invalid = raw_invalid = True
+                elif not isinstance(raw_usage, dict):
                     raw_invalid = True
                 else:
                     responses[response_id] = usage(raw_usage)
                     if responses[response_id] is None: usage_invalid = True
                     measured = retained_usage()
+                response_ids.add(response_id)
             if method == 'thread/tokenUsage/updated':
                 token_usage = params.get('tokenUsage', {})
+                if retry_count and 'last' in token_usage:
+                    last_usage = usage(token_usage['last'])
+                    if last_usage is None: usage_invalid = True
                 total = token_usage.get('total')
                 cumulative_seen = True
                 candidate = usage(total)
@@ -775,19 +843,41 @@ def _run(command: list[str], request: dict[str, Any], cwd: Path,
                     raise BoundaryError(quota_diagnostic(error) or
                         (diagnostic if diagnostic.startswith('codex error: unauthorized') else 'turn failed or final answer missing'))
                 if host_declaration_seen and not host_warning_seen:
+                    reject_raw(host_declaration_item)
                     raw_invalid = True
                     raw_invalid_reason = raw_invalid_reason or 'raw_item_invalid:additional_tools'
-                if raw_invalid or len(responses) != 1 or raw_answer != final:
-                    server.protocol_diagnostics['reason'] = (raw_invalid_reason or
+                if protocol_invalid or raw_invalid or len(responses) != 1 or raw_answer != final:
+                    server.protocol_diagnostics['reason'] = ('protocol_shape' if protocol_invalid else raw_invalid_reason or
                         ('response_count' if raw_invalid or len(responses) != 1 else 'answer_mismatch'))
                     raise BoundaryError('single-inference raw evidence missing or ambiguous')
                 raw_measured = next(iter(responses.values()))
+                if retry_count and raw_measured is None:
+                    raise BoundaryError('usage observations incomplete or inconsistent')
                 if usage_invalid and retained_usage() is not None:
                     raise BoundaryError('usage observations incomplete or inconsistent')
-                if cumulative_seen and cumulative != raw_measured:
+                accepted_cumulative = cumulative
+                if retry_count and cumulative_seen:
+                    # Thread totals include prior attempts; `last` is the latest
+                    # provider response. Older synthetic transports omit `last`.
+                    accepted_cumulative = last_usage
+                    if accepted_cumulative is None:
+                        baseline = retry_usage_baseline or {k: 0 for k in raw_measured}
+                        accepted_cumulative = {k: cumulative[k] - baseline[k] for k in raw_measured}
+                    if any(cumulative[k] < raw_measured[k] for k in raw_measured):
+                        raise BoundaryError('raw and cumulative usage disagree')
+                    expected_total = {k: (retry_usage_baseline or {}).get(k, 0) + raw_measured[k]
+                                      for k in raw_measured}
+                    if (any(cumulative[k] < expected_total[k] for k in expected_total)
+                            or (not abandoned_usage_partial and cumulative != expected_total)):
+                        raise BoundaryError('raw and cumulative usage disagree')
+                if cumulative_seen and accepted_cumulative != raw_measured:
                     raise BoundaryError('raw and cumulative usage disagree')
+                measured = retained_usage()
                 return {'status': 'ok', 'answer': final, 'usage': measured,
-                        'usage_partial': False, 'resolved_model': model, 'resolved_effort': effort,
+                        'usage_partial': abandoned_usage_partial, 'resolved_model': model, 'resolved_effort': effort,
+                        'abandoned_usage': ({k: measured[k] - raw_measured[k] for k in raw_measured}
+                                            if retry_count and measured is not None else None),
+                        'abandoned_usage_partial': abandoned_usage_partial,
                         'tools': 'host disabled; unsupported attempts rejected',
                         'rate_limits_weekly': weekly_limits,
                         'protocol_diagnostics': server.protocol_diagnostics}

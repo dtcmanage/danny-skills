@@ -6,6 +6,7 @@ import sys
 import pytest
 import os
 import time
+from typing import Callable
 BENCH = Path(__file__).resolve().parents[1] / 'bench'
 sys.path.insert(0, str(BENCH))
 import codex_appserver as transport
@@ -49,7 +50,8 @@ def captured_host_declaration() -> dict:
                     'parameters': {'type': 'object'}, 'strict': False}]}]}
 
 
-def observed_sequence(tmp_path: Path, variation: str = 'ok') -> dict:
+def observed_sequence(tmp_path: Path, variation: str = 'ok',
+                      transform_events: Callable[[list[dict]], None] | None = None) -> dict:
     """Replay captured shapes with entirely synthetic field values."""
     declaration = captured_host_declaration()
     raw = {'type': 'message', 'id': 'final', 'role': 'assistant', 'phase': 'final_answer',
@@ -105,6 +107,7 @@ def observed_sequence(tmp_path: Path, variation: str = 'ok') -> dict:
     turn('thread/tokenUsage/updated', tokenUsage={'total': usage})
     turn('turn/completed', turn={'id': 'u', 'items': [user, final], 'status': 'completed', 'error': None})
     source = Path(__file__).with_name('fake-appserver.py').read_text()
+    if transform_events is not None: transform_events(events)
     replay = " if m=='turn/start':\n  for e in " + repr(events) + ":event(e['method'],e['params'])\n  emit({'id':rid,'result':{'turn':{'id':'u','items':[]}}});continue\n"
     # Events precede the RPC reply too, exercising the real receive/event buffer.
     source = source.replace(" if m=='turn/start':", replay + " if m=='turn/start':", 1)
@@ -113,6 +116,151 @@ def observed_sequence(tmp_path: Path, variation: str = 'ok') -> dict:
     return transport._run([sys.executable, str(fake), 'ok'],
         {'model': 'gpt-6.1-sol', 'effort': 'high', 'prompt': 'Synthetic fixture\nexact bytes'},
         tmp_path, 10000, dict(__import__('os').environ))
+
+
+def retry_sequence(events: list[dict], *, completed_attempt: bool = True,
+                   retry_count: int = 1, forbidden: str | None = None,
+                   accepted_unknown: bool = False, stale: bool = False,
+                   mismatched_usage: bool = False, with_last: bool = True) -> None:
+    """Synthetic same-turn replay of Codex 0.171's StreamError boundary."""
+    base = {'threadId': 't', 'turnId': 'u'}
+    def event(method: str, **params: object) -> dict:
+        return {'method': method, 'params': {**base, **params}}
+    raw_index = next(i for i, e in enumerate(events) if e['method'] == 'rawResponseItem/completed'
+                     and e['params']['item'].get('phase') == 'final_answer')
+    final_index = next(i for i, e in enumerate(events) if e['method'] == 'item/completed'
+                       and e['params']['item']['type'] == 'agentMessage')
+    accepted = events[raw_index]['params']['item']
+    if accepted_unknown: accepted['type'] = 'other'
+    previous = {'inputTokens': 7, 'cachedInputTokens': 0, 'cacheWriteInputTokens': 0,
+                'outputTokens': 1, 'reasoningOutputTokens': 0, 'totalTokens': 8}
+    prefix = [event('rawResponseItem/completed', item={'type': forbidden or 'other',
+               'content': 'SYNTHETIC_SECRET_TEXT', 'SYNTHETIC_SECRET_KEY': 'SYNTHETIC_SECRET_VALUE'})]
+    if completed_attempt:
+        prefix += [event('rawResponseItem/completed', item={**accepted, 'type': 'message',
+                   'content': [{'type': 'output_text', 'text': 'abandoned answer'}]}),
+                   event('item/completed', item={**events[final_index]['params']['item'],
+                                                'text': 'abandoned answer'}),
+                   event('rawResponse/completed', responseId='abandoned', usage=previous),
+                   event('thread/tokenUsage/updated', tokenUsage={'total': previous, 'last': previous})]
+    prefix += [event('error', error={'message': 'SYNTHETIC_STREAM_ERROR'}, willRetry=True)
+               for _ in range(retry_count)]
+    if stale: prefix[-1]['params']['turnId'] = 'stale'
+    # Emit an abandoned final before the retry, then the normal accepted final.
+    events[final_index:final_index] = prefix
+    for e in events:
+        if e['method'] == 'thread/tokenUsage/updated' and e not in prefix:
+            final_usage = dict(e['params']['tokenUsage']['total'])
+            total = {k: v + (previous[k] if completed_attempt else 0) for k, v in final_usage.items()}
+            e['params']['tokenUsage'] = {'total': total}
+            if with_last:
+                if mismatched_usage:
+                    final_usage['inputTokens'] += 1
+                    final_usage['totalTokens'] += 1
+                e['params']['tokenUsage']['last'] = final_usage
+
+
+@pytest.mark.parametrize('with_last', [True, False])
+def test_retry_discards_abandoned_evidence_but_retains_spend(tmp_path, with_last):
+    result = observed_sequence(tmp_path, transform_events=lambda e: retry_sequence(e, with_last=with_last))
+    assert result['status'] == 'ok'
+    assert result['answer'] == 'synthetic answer'
+    assert result['usage'] == {'input': 17, 'cached_input': 0, 'cache_write': 0, 'output': 3}
+    assert result['abandoned_usage'] == {'input': 7, 'cached_input': 0, 'cache_write': 0, 'output': 1}
+    assert not result['usage_partial']
+    shapes = result['protocol_diagnostics']['raw_rejected']
+    assert shapes[0]['type'] == 'other'
+    assert shapes[0]['attempt'] == 1
+    assert 'content' in shapes[0]['keys']
+    assert 'SYNTHETIC_' not in json.dumps(result)
+
+
+def test_retry_without_abandoned_usage_reports_partial_spend(tmp_path):
+    result = observed_sequence(tmp_path, transform_events=lambda e: retry_sequence(e, completed_attempt=False))
+    assert result['status'] == 'ok'
+    assert result['usage_partial'] and result['abandoned_usage_partial']
+    assert result['usage']['input'] == 10
+
+
+@pytest.mark.parametrize('options,reason', [
+    ({'forbidden': 'function_call'}, 'tool or unsupported item forbidden'),
+    ({'forbidden': 'custom_tool_call'}, 'tool or unsupported item forbidden'),
+    ({'forbidden': 'tool_search_call'}, 'tool or unsupported item forbidden'),
+    ({'forbidden': 'image_generation_call'}, 'tool or unsupported item forbidden'),
+    ({'accepted_unknown': True}, 'single-inference raw evidence missing or ambiguous'),
+    ({'retry_count': 6}, 'stream retry limit exceeded'),
+    ({'stale': True}, 'stale thread or turn event'),
+    ({'mismatched_usage': True}, 'raw and cumulative usage disagree'),
+])
+def test_retry_preserves_forbidden_cases(tmp_path, options, reason):
+    with pytest.raises(transport.BoundaryError, match=reason):
+        observed_sequence(tmp_path, transform_events=lambda e: retry_sequence(e, **options))
+
+
+def test_maximum_retry_notifications_still_accepts_one_final(tmp_path):
+    assert observed_sequence(tmp_path, transform_events=lambda e: retry_sequence(e, retry_count=5))['status'] == 'ok'
+
+
+def test_later_unmetered_abandoned_attempt_marks_spend_partial(tmp_path):
+    result = observed_sequence(tmp_path, transform_events=lambda e: retry_sequence(e, retry_count=2))
+    assert result['usage_partial'] and result['abandoned_usage_partial']
+    assert result['usage']['input'] == 17
+
+
+@pytest.mark.parametrize('violation', ['item_params', 'response_params', 'reused_response'])
+def test_retry_does_not_clear_protocol_shape_or_response_identity_violations(tmp_path, violation):
+    def transform(events: list[dict]) -> None:
+        retry_sequence(events)
+        if violation == 'item_params':
+            bad = next(e for e in events if e['method'] == 'rawResponseItem/completed'
+                       and e['params']['item']['type'] == 'other')
+            bad['params']['unexpected'] = 'SYNTHETIC_PRIVATE'
+        else:
+            bad = next(e for e in events if e['method'] == 'rawResponse/completed')
+            if violation == 'response_params': bad['params']['unexpected'] = 'SYNTHETIC_PRIVATE'
+            else: bad['params']['responseId'] = 'response'
+    with pytest.raises(transport.BoundaryError) as error:
+        observed_sequence(tmp_path, transform_events=transform)
+    assert error.value.protocol_diagnostics['reason'] == 'protocol_shape'
+
+
+@pytest.mark.parametrize('delta', [-1, 1])
+def test_retry_rejects_total_usage_that_disagrees_with_complete_attempt_accounting(tmp_path, delta):
+    def transform(events: list[dict]) -> None:
+        retry_sequence(events)
+        total = [e for e in events if e['method'] == 'thread/tokenUsage/updated'][-1]['params']['tokenUsage']['total']
+        total['inputTokens'] += delta
+        total['totalTokens'] += delta
+    with pytest.raises(transport.BoundaryError, match='raw and cumulative usage disagree'):
+        observed_sequence(tmp_path, transform_events=transform)
+
+
+def test_unknown_non_retry_raw_shape_is_safe(tmp_path):
+    with pytest.raises(transport.BoundaryError) as error:
+        observed_sequence(tmp_path, 'unknown_raw')
+    shape = error.value.protocol_diagnostics['raw_rejected'][0]
+    assert shape['type'] == 'UNKNOWN' and len(shape['type_sha256']) == 64
+    assert 'content' in shape['keys']
+    assert 'SYNTHETIC_' not in json.dumps(shape)
+
+
+def test_retry_requires_valid_final_usage_even_without_thread_telemetry(tmp_path):
+    def transform(events: list[dict]) -> None:
+        retry_sequence(events, completed_attempt=False)
+        events[:] = [e for e in events if e['method'] != 'thread/tokenUsage/updated']
+        next(e for e in events if e['method'] == 'rawResponse/completed')['params']['usage'] = {}
+    with pytest.raises(transport.BoundaryError, match='usage observations incomplete or inconsistent'):
+        observed_sequence(tmp_path, transform_events=transform)
+
+
+def test_unseparable_partial_usage_without_last_remains_unknown(tmp_path):
+    def transform(events: list[dict]) -> None:
+        retry_sequence(events, completed_attempt=False, with_last=False)
+        total = next(e for e in events if e['method'] == 'thread/tokenUsage/updated')['params']['tokenUsage']['total']
+        total['inputTokens'] += 7
+        total['totalTokens'] += 7
+    with pytest.raises(transport.BoundaryError, match='raw and cumulative usage disagree'):
+        observed_sequence(tmp_path, transform_events=transform)
 
 
 @pytest.mark.parametrize('variation', ['ok', 'late_warning'])
