@@ -1,5 +1,7 @@
 # dt-writing-edit changelog
 
+- 0.4.11 (2026-11-29): Shared bench preserves comparison identity and reports dominant unknown-gate causes.
+
 - 0.4.10 (2026-11-29): Treat model router signal stops as terminal without retry or fallback; correct shared dispatch ownership.
 
 - 0.4.9 (2026-11-29): Shared model router bench preserves usage while validating the accepted retry attempt.

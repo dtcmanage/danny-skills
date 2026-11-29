@@ -1,5 +1,9 @@
 # dt-build — CHANGELOG
 
+## 2.71.11
+
+- Model router bench accepts only matching effort reassertions and explains unknown gates by cause.
+
 ## 2.71.10
 
 - Treat model router signal stops as terminal without retry or fallback; correct shared dispatch ownership.

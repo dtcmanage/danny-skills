@@ -460,6 +460,88 @@ function Send-RouterEffortAlerts {
     }
 }
 
+function Get-RouterBenchUnknownAlertMessage {
+    param([Parameter(Mandatory)]$Bench, [AllowEmptyString()][string]$Job)
+    if ([string]::IsNullOrWhiteSpace($Job)) { $Job='unknown job' }
+    function Field($Value, [string]$Name, $Default=$null) {
+        if ($Value -is [Collections.IDictionary]) {
+            if ($Value.Contains($Name)) { return $Value[$Name] }
+        } elseif ($null -ne $Value -and $Value.PSObject.Properties[$Name]) {
+            return $Value.PSObject.Properties[$Name].Value
+        }
+        return $Default
+    }
+    $reports=@(Field $Bench 'tiers' @())
+    if (-not $reports.Count) { $reports=@($Bench) }
+    $allSplit=$true; $unknownReports=0; $unknownAnswers=0; $causes=@{}
+    foreach ($report in $reports) {
+        if ((Field $report 'gate') -ne 'unknown') { continue }
+        $unknownReports++
+        $unknown=0; $dispatch=0; $graders=0; $judgeFailures=0
+        foreach ($slot in @('candidate','incumbent','effort_down','effort_up')) {
+            $unknown += [int](Field (Field $report $slot) 'unknown' 0)
+        }
+        $unknownAnswers += $unknown
+        $metrics=Field $report 'first_attempt_failures' @{}
+        if ($null -eq $metrics) { $metrics=@{} }
+        $values=if ($metrics -is [Collections.IDictionary]) { @($metrics.Values) } else { @($metrics.PSObject.Properties | ForEach-Object { $_.Value }) }
+        foreach ($metric in $values) {
+            $dispatch += [int](Field $metric 'answer_dispatch_failures' 0) + [int](Field $metric 'judge_dispatch_failures' 0)
+            $graders += [int](Field $metric 'grader_unknowns' 0)
+            $categories=Field $metric 'failure_categories' @{}
+            $categorized=0
+            foreach ($entry in @(@('protocol','protocol rejects'),@('environment','dispatch environment failures'),
+                    @('transport','timeouts or transport failures'),@('quota','quota refusals'),
+                    @('identity','identity mismatches'),@('auth','authentication failures'))) {
+                $n=[int](Field $categories $entry[0] 0)
+                if ($n) { $causes[$entry[1]]=[int]$causes[$entry[1]]+$n; $categorized+=$n }
+            }
+            $answerDispatch=[int](Field $metric 'answer_dispatch_failures' 0)
+            $judgeDispatch=[int](Field $metric 'judge_dispatch_failures' 0)
+            $judgeScores=[int](Field $metric 'judge_score_failures' 0)
+            $other=[Math]::Max(0, $answerDispatch+$judgeDispatch-$categorized)
+            if ($other) {
+                $label=if ($judgeDispatch -and -not $answerDispatch) {'judge failures'} else {'dispatch failures'}
+                $causes[$label]=[int]$causes[$label]+$other
+            }
+            if ($judgeScores) { $causes['judge failures']=[int]$causes['judge failures']+$judgeScores }
+            $judgeFailures+=$judgeDispatch+$judgeScores
+        }
+        if ($graders) { $causes['grader env']=[int]$causes['grader env']+$graders }
+        $quality=Field $report 'quality_verdict'
+        $tasks=@(Field $quality 'tasks' @())
+        $split=(Field $quality 'verdict') -eq 'no_difference' -and $tasks.Count -gt 0
+        foreach ($task in $tasks) {
+            # Ranked judges are separate from the rubric-judge metrics above.
+            $invalidReplies=@(Field $task 'invalid_replies' @()).Count
+            $renderFailures=@(Field $task 'render_failures' @()).Count
+            if ($invalidReplies) { $causes['judge failures']=[int]$causes['judge failures']+$invalidReplies }
+            if ($renderFailures) { $causes['render failures']=[int]$causes['render failures']+$renderFailures }
+            if ((Field $task 'candidate_wins' -1) -ne 0 -or (Field $task 'incumbent_wins' -1) -ne 0 -or
+                    $invalidReplies -or $renderFailures) { $split=$false }
+            $reps=@(Field $task 'reps' @())
+            if (-not $reps.Count) { $split=$false }
+            foreach ($rep in $reps) {
+                $judges=@(Field $rep 'judges' @())
+                $votes=@($judges | ForEach-Object { Field $_ 'vote' })
+                if ($judges.Count -ne 2 -or $votes -cnotcontains 'candidate' -or $votes -cnotcontains 'incumbent' -or
+                        @($judges | Where-Object { (Field $_ 'reply') -cnotin @('a','b') -or (Field (Field $_ 'response') 'status' 'ok') -ne 'ok' }).Count) { $split=$false }
+            }
+        }
+        if ($unknown -or $dispatch -or $graders -or $judgeFailures -or (Field $report 'halted' $false) -or
+                (Field $report 'error') -or -not $split) { $allSplit=$false }
+    }
+    if ($unknownReports -and $allSplit) {
+        return "Bench comparison for $Job was inconclusive: judges split, models look equivalent. No change proposed."
+    }
+    if ($causes.Count) {
+        $dominant=$causes.GetEnumerator() | Sort-Object -Property @{Expression={$_.Value};Descending=$true},@{Expression={$_.Key}} | Select-Object -First 1
+        $cause="$($dominant.Key) $($dominant.Value)"
+    } elseif ($unknownAnswers) { $cause="unknown answers $unknownAnswers" }
+    else { $cause='comparison evidence unavailable' }
+    return "Bench comparison could not run for ${Job}: $cause. No model change proposed; see bench/trigger-log.jsonl."
+}
+
 function Invoke-RouterTriggeredComparison {
     param($Request, [ValidateSet('research','drift','new-model')][string]$Trigger, [scriptblock]$BenchInvoker, [bool]$SendAlerts = $true)
     if (-not $BenchInvoker) {
@@ -545,7 +627,9 @@ function Invoke-RouterTriggeredComparison {
         [IO.File]::AppendAllText($logPath, (($row | ConvertTo-Json -Compress)+"`n"), [Text.UTF8Encoding]::new($false))
     } | Out-Null
     if ($SendAlerts -and $bench.gate -eq 'unknown') {
-        Send-RouterAlerts -Alerts @([pscustomobject]@{key="bench-unknown:$Trigger/$($Request.job)/$($Request.candidate)/$($Request.incumbent)/$($Request.effort)/$identity";message="Bench comparison could not run for $($Request.job). No model change proposed; see bench/trigger-log.jsonl."}) | Out-Null
+        try { $message=Get-RouterBenchUnknownAlertMessage -Bench $bench -Job $Request.job }
+        catch { $message="Bench comparison could not run for $($Request.job): comparison evidence unavailable. No model change proposed; see bench/trigger-log.jsonl." }
+        Send-RouterAlerts -Alerts @([pscustomobject]@{key="bench-unknown:$Trigger/$($Request.job)/$($Request.candidate)/$($Request.incumbent)/$($Request.effort)/$identity";message=$message}) | Out-Null
     }
     return $bench
 }

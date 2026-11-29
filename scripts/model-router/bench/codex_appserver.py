@@ -161,7 +161,7 @@ def safe_raw_item_shape(item: Any) -> dict[str, Any]:
              'function_call_output', 'custom_tool_call_output', 'tool_search_call',
              'tool_search_output', 'image_generation_call', 'compaction',
              'configuration_update', 'compaction_trigger', 'context_compaction', 'agent_message'}
-    keys = {'type', 'id', 'role', 'content', 'phase', 'status', 'summary', 'encrypted_content',
+    keys = {'type', 'id', 'role', 'content', 'phase', 'status', 'summary', 'encrypted_content', 'reasoning', 'effort',
             'tools', 'internal_chat_message_metadata_passthrough', 'name', 'arguments',
             'call_id', 'input', 'output', 'action'}
     if not isinstance(item, dict):
@@ -683,6 +683,8 @@ def _run(command: list[str], request: dict[str, Any], cwd: Path,
         retry_cumulative_baseline = None
         response_ids = set()
         protocol_invalid = False
+        accepted_input_seen = False
+        configuration_seen = False
         last_usage = None
         abandoned_usage_partial = False
         def reject_raw(item: Any) -> None:
@@ -771,6 +773,26 @@ def _run(command: list[str], request: dict[str, Any], cwd: Path,
             if method == 'rawResponseItem/completed':
                 item = params.get('item')
                 kind = item.get('type') if isinstance(item, dict) else None
+                if kind == 'configuration_update':
+                    # Codex 0.171 records the selected effort after accepting input.
+                    # This is an input control, never another inference/response.
+                    reason = None
+                    reasoning = item.get('reasoning')
+                    if (set(params) != {'threadId', 'turnId', 'item'}
+                            or set(item) != {'type', 'reasoning'}
+                            or not isinstance(reasoning, dict) or set(reasoning) != {'effort'}):
+                        reason = 'configuration_update_invalid'
+                    elif reasoning['effort'] != effort:
+                        reason = 'effort_reasserted_mismatch'
+                    elif (not accepted_input_seen or configuration_seen or retry_count or responses
+                            or raw_answer is not None or final is not None):
+                        reason = 'configuration_update_out_of_order'
+                    if reason:
+                        reject_raw(item)
+                        server.protocol_diagnostics['reason'] = reason
+                        raise BoundaryError('configuration update comparison invalid', {'comparison_valid': False})
+                    configuration_seen = True
+                    continue
                 if kind in ('function_call', 'custom_tool_call', 'web_search_call', 'computer_call',
                             'local_shell_call', 'tool_search_call', 'image_generation_call'):
                     reject_raw(item)
@@ -828,6 +850,8 @@ def _run(command: list[str], request: dict[str, Any], cwd: Path,
                     raise BoundaryError('cumulative usage regressed')
                 cumulative = candidate
                 measured = retained_usage()
+            if method == 'item/completed' and params['item']['type'] == 'userMessage':
+                accepted_input_seen = True
             if method == 'item/completed' and params['item']['type'] == 'agentMessage':
                 item = params['item']
                 if item.get('phase') == 'final_answer':

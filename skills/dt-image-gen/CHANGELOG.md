@@ -1,5 +1,7 @@
 # dt-image-gen changelog
 
+- 0.4.10 (2026-11-29): Shared model router bench validates effort controls and preserves cause-specific alert dedupe.
+
 - 0.4.9 (2026-11-29): Shared model router bench handles retried streams without weakening final evidence checks.
 
 - 0.4.8 (2026-11-29): Workers launched through the shared worker-session helper run in their own process session on Linux, so a launcher group SIGTERM cannot orphan them; dispatch.ps1 traps SIGTERM, still collects the worker report and stamps provenance execution_result=terminated with signal and time.

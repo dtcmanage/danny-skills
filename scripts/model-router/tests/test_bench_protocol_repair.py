@@ -263,6 +263,94 @@ def test_unseparable_partial_usage_without_last_remains_unknown(tmp_path):
         observed_sequence(tmp_path, transform_events=transform)
 
 
+def configuration_sequence(events: list[dict], *, variation: str = 'ok') -> None:
+    item = {'type': 'configuration_update', 'reasoning': {'effort': 'high'}}
+    if variation == 'mismatch': item['reasoning']['effort'] = 'low'
+    if variation == 'custom': item['reasoning']['effort'] = 'SYNTHETIC_PRIVATE_EFFORT'
+    if variation == 'null': item['reasoning']['effort'] = None
+    if variation in ('model', 'provider', 'tools', 'id'): item[variation] = 'SYNTHETIC_PRIVATE_VALUE'
+    if variation == 'nested_extra': item['reasoning']['tools'] = 'SYNTHETIC_PRIVATE_VALUE'
+    if variation == 'missing': item['reasoning'] = {}
+    if variation == 'bad_reasoning': item['reasoning'] = []
+    e = {'method': 'rawResponseItem/completed', 'params': {'threadId': 't', 'turnId': 'u', 'item': item}}
+    index = next(i for i, v in enumerate(events) if v['method'] == 'item/agentMessage/delta')
+    if variation == 'before_input':
+        index = next(i for i, v in enumerate(events) if v['method'] == 'rawResponseItem/completed'
+                     and v['params']['item'].get('role') == 'user')
+    if variation == 'during_inference': index += 1
+    if variation == 'before_user_completed': index = next(i for i, v in enumerate(events) if v['method'] == 'item/completed' and v['params']['item']['type'] == 'userMessage')
+    if variation == 'after_final': index = next(i for i, v in enumerate(events) if v['method'] == 'rawResponse/completed')
+    if variation == 'after_response': index = next(i for i, v in enumerate(events) if v['method'] == 'thread/tokenUsage/updated')
+    if variation == 'stale': e['params']['turnId'] = 'stale'
+    events[index:index] = [e, e] if variation == 'duplicate' else [e]
+    if variation == 'no_response': events[:] = [v for v in events if v['method'] != 'rawResponse/completed']
+
+
+@pytest.mark.parametrize('variation', ['ok', 'during_inference'])
+def test_configuration_reasserts_only_requested_effort_without_extra_inference(tmp_path, variation):
+    result = observed_sequence(tmp_path, transform_events=lambda e: configuration_sequence(e, variation=variation))
+    assert result['status'] == 'ok' and result['usage']['input'] == 10
+    assert 'raw_rejected' not in result['protocol_diagnostics']
+
+
+@pytest.mark.parametrize('variation', ['mismatch', 'custom', 'null'])
+def test_configuration_effort_mismatch_invalidates_comparison_with_named_reason(tmp_path, variation):
+    with pytest.raises(transport.BoundaryError) as error:
+        observed_sequence(tmp_path, transform_events=lambda e: configuration_sequence(e, variation=variation))
+    assert error.value.protocol_diagnostics['reason'] == 'effort_reasserted_mismatch'
+    assert error.value.identity['comparison_valid'] is False
+    assert error.value.resolved_model is None
+    assert 'SYNTHETIC_' not in json.dumps(error.value.protocol_diagnostics)
+
+
+@pytest.mark.parametrize('variation', ['model', 'provider', 'tools', 'id', 'nested_extra', 'missing', 'bad_reasoning'])
+def test_configuration_has_exact_keysets(tmp_path, variation):
+    with pytest.raises(transport.BoundaryError) as error:
+        observed_sequence(tmp_path, transform_events=lambda e: configuration_sequence(e, variation=variation))
+    assert error.value.protocol_diagnostics['reason'] == 'configuration_update_invalid'
+
+
+@pytest.mark.parametrize('variation', ['before_input', 'before_user_completed', 'after_final', 'after_response', 'duplicate'])
+def test_configuration_only_occurs_once_in_source_supported_phase(tmp_path, variation):
+    with pytest.raises(transport.BoundaryError) as error:
+        observed_sequence(tmp_path, transform_events=lambda e: configuration_sequence(e, variation=variation))
+    assert error.value.protocol_diagnostics['reason'] == 'configuration_update_out_of_order'
+
+
+@pytest.mark.parametrize('variation,reason', [('stale', 'stale thread or turn event'),
+                                            ('no_response', 'single-inference raw evidence missing or ambiguous')])
+def test_configuration_never_replaces_response_or_id_binding(tmp_path, variation, reason):
+    with pytest.raises(transport.BoundaryError, match=reason):
+        observed_sequence(tmp_path, transform_events=lambda e: configuration_sequence(e, variation=variation))
+
+
+def test_configuration_reassertion_survives_retry_but_mismatch_never_does(tmp_path):
+    def transform(events: list[dict]) -> None:
+        configuration_sequence(events)
+        retry_sequence(events, completed_attempt=False)
+    assert observed_sequence(tmp_path, transform_events=transform)['status'] == 'ok'
+    def mismatch(events: list[dict]) -> None:
+        configuration_sequence(events, variation='mismatch')
+        retry_sequence(events, completed_attempt=False)
+    with pytest.raises(transport.BoundaryError) as error:
+        observed_sequence(tmp_path, transform_events=mismatch)
+    assert error.value.protocol_diagnostics['reason'] == 'effort_reasserted_mismatch'
+
+
+def test_first_configuration_cannot_arrive_after_an_abandoned_inference(tmp_path):
+    def transform(events: list[dict]) -> None:
+        retry_sequence(events, completed_attempt=False)
+        configuration_sequence(events)
+        update = next(e for e in events if e['method'] == 'rawResponseItem/completed'
+                      and e['params']['item']['type'] == 'configuration_update')
+        events.remove(update)
+        index = next(i for i, e in enumerate(events) if e['method'] == 'error')
+        events.insert(index + 1, update)
+    with pytest.raises(transport.BoundaryError) as error:
+        observed_sequence(tmp_path, transform_events=transform)
+    assert error.value.protocol_diagnostics['reason'] == 'configuration_update_out_of_order'
+
+
 @pytest.mark.parametrize('variation', ['ok', 'late_warning'])
 def test_observed_disabled_host_sequence_succeeds(tmp_path, variation):
     result = observed_sequence(tmp_path, variation)

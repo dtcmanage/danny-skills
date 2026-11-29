@@ -115,6 +115,24 @@ zero spend. Old transports without `last` use the prior observed usage baseline.
 Hidden retry notifications do not authorize discarding evidence. The historical
 `OTHER` item type remains unproven until safe shape evidence identifies it.
 
+Codex's cache-preserving effort control has exactly this shape:
+`{"type":"configuration_update","reasoning":{"effort":"high"}}`.
+The transport accepts it once after the completed user-message event, before any
+stream retry and before inference finishes,
+only when the outer keys are exactly `type, reasoning`, the nested key is exactly
+`effort`, and the value equals the requested effort. It never counts as a response.
+Changed effort invalidates the comparison with reason `effort_reasserted_mismatch`;
+extra fields, duplicate controls, stale IDs and unsupported timing remain forbidden.
+Source: Codex `rust-v0.171.0`, `protocol/src/models/configuration_update.rs` and
+`core/src/session/reasoning_effort.rs` (paths relative to `codex-rs/`). The control
+can affect backend effort, so it is not accepted as an arbitrary informational item.
+
+Unknown-gate alerts distinguish fully scored split judges from execution failures.
+A completed comparison whose judges split and establish no wins is called
+inconclusive; unknown answers, grader failures and dispatch failures retain
+"could not run" with the dominant recorded cause. The existing `bench-unknown`
+deduplication identity is unchanged. These messages do not change the judging rules.
+
 Every real comparison generates the installed app-server JSON schema before any model
 call, writes `bench/protocol-schema.json`, and includes new methods in its report.
 If schema discovery fails, the comparison records `unavailable` with a fixed reason and continues; the protocol smoke saves that reason and exits nonzero before any model call.

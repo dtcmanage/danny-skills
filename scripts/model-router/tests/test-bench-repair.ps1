@@ -274,6 +274,51 @@ throw 'Unexpected fake transport request'
     Check (@(Delivered 'bench-unknown:*').Count -eq 5) 'F6 exception refreshed identity delivered'
     Check (@(Get-Content (Join-Path $env:DT_MODEL_ROUTER_STATE 'transport.jsonl')).Count -eq 5) 'F6 real fake-transport sends equal delivered identities'
     Check ((Get-Content (Join-Path $env:DT_MODEL_ROUTER_STATE 'alert-log.jsonl') -Raw) -notmatch 'fixture-token|fixture exception text') 'F6 no transport secret or exception text persisted'
+    $splitQuality=@{verdict='no_difference';tasks=@(@{candidate_wins=0;incumbent_wins=0;invalid_replies=@();render_failures=@();reps=@(
+        for($i=0;$i -lt 3;$i++) { @{judges=@(@{reply='a';vote='candidate';response=@{status='ok'}},@{reply='b';vote='incumbent';response=@{status='ok'}})} }
+    )})}
+    $script:splitNotice=@{gate='unknown';raw_gate='unknown';candidate=@{unknown=0};incumbent=@{unknown=0};quality_verdict=$splitQuality;first_attempt_failures=@{};task_bank_sha256='notice-bank';judge_pair=@{codex='astra';claude='fable'}}
+    $expected='Bench comparison for coder was inconclusive: judges split, models look equivalent. No change proposed.'
+    Check ((Get-RouterBenchUnknownAlertMessage $script:splitNotice coder) -ceq $expected) 'F7 fully scored split judges explain inconclusive comparison'
+    $protocolNotice=$script:splitNotice | ConvertTo-Json -Depth 30 | ConvertFrom-Json -AsHashtable
+    $protocolNotice.candidate.unknown=1
+    $protocolNotice.first_attempt_failures=@{candidate=@{answer_dispatch_failures=3;grader_unknowns=2;failure_categories=@{protocol=3}}}
+    Check ((Get-RouterBenchUnknownAlertMessage $protocolNotice coder) -match 'could not run for coder: protocol rejects 3\.') 'F7 infrastructure failure names dominant protocol cause'
+    $protocolNotice.first_attempt_failures.candidate.grader_unknowns=5
+    Check ((Get-RouterBenchUnknownAlertMessage $protocolNotice coder) -match 'could not run for coder: grader env 5\.') 'F7 grader environment dominates smaller protocol count'
+    Check ((Get-RouterBenchUnknownAlertMessage @{gate='unknown';tiers=@($script:splitNotice,$protocolNotice)} coder) -match 'grader env 5') 'F7 aggregate alert inspects every unknown tier'
+    Check ((Get-RouterBenchUnknownAlertMessage @{gate='unknown'} coder) -match 'comparison evidence unavailable') 'F7 legacy unknown cannot claim inconclusive scoring'
+    $judgeNotice=$script:splitNotice | ConvertTo-Json -Depth 30 | ConvertFrom-Json -AsHashtable
+    $judgeNotice.quality_verdict.tasks[0].reps[0].judges[0].response.status='unknown'
+    $judgeNotice.first_attempt_failures=@{candidate=@{judge_dispatch_failures=1}}
+    Check ((Get-RouterBenchUnknownAlertMessage $judgeNotice coder) -match 'could not run for coder: judge failures 1') 'F7 missing judge is infrastructure rather than equivalence'
+    $judgeNotice.first_attempt_failures=@{judge=@{lane='judge';judge_dispatch_failures=1;failure_categories=@{transport=1}}}
+    Check ((Get-RouterBenchUnknownAlertMessage $judgeNotice coder) -match 'timeouts or transport failures 1') 'F7 judge failure category is counted once rather than duplicated under judge failures'
+    $rankedNotice=$script:splitNotice | ConvertTo-Json -Depth 30 | ConvertFrom-Json -AsHashtable
+    $rankedNotice.quality_verdict.tasks[0].invalid_replies=@(@{error='fixture'},@{error='fixture'})
+    Check ((Get-RouterBenchUnknownAlertMessage $rankedNotice coder) -match 'judge failures 2') 'F7 ranked judge failures have a cause even without rubric metrics'
+    Check ((Get-RouterBenchUnknownAlertMessage $script:splitNotice '') -match 'unknown job was inconclusive') 'F7 empty job cannot break alert formatting'
+    $knownTier=@{gate='advisory';first_attempt_failures=@{candidate=@{answer_dispatch_failures=9;failure_categories=@{protocol=9}}}}
+    Check ((Get-RouterBenchUnknownAlertMessage @{gate='unknown';tiers=@($knownTier,$script:splitNotice)} coder) -ceq $expected) 'F7 recovered completed-tier failures do not replace the remaining split-judge cause'
+    Fresh-State 'split-notice-delivery'
+    $null=Invoke-RouterTriggeredComparison $request research {param($r) $script:splitNotice}
+    $null=Invoke-RouterTriggeredComparison $request research {param($r) $script:splitNotice}
+    Check (@(Delivered 'bench-unknown:*').Count -eq 1) 'F7 split notice keeps existing dedupe behavior'
+    Check ((Get-Content (Join-Path $env:DT_MODEL_ROUTER_STATE 'transport.jsonl') -Raw) -match [regex]::Escape($expected)) 'F7 split notice reaches fake transport'
+    $script:protocolNotice=$protocolNotice
+    # Same evidence identity, different wording: delivery must still dedupe.
+    $null=Invoke-RouterTriggeredComparison $request research {param($r) $script:protocolNotice}
+    Check (@(Delivered 'bench-unknown:*').Count -eq 1) 'F7 cause wording does not change the dedupe identity'
+    Fresh-State 'protocol-notice-delivery'
+    $null=Invoke-RouterTriggeredComparison $request research {param($r) $script:protocolNotice}
+    Check ((Get-Content (Join-Path $env:DT_MODEL_ROUTER_STATE 'transport.jsonl') -Raw) -match 'could not run for coder: grader env 5') 'F7 unknown infrastructure cause reaches fake transport'
+    Fresh-State 'malformed-notice-delivery'
+    $script:badNotice=$script:protocolNotice | ConvertTo-Json -Depth 30 | ConvertFrom-Json -AsHashtable
+    $script:badNotice.first_attempt_failures.candidate.failure_categories.protocol='SYNTHETIC_PRIVATE_COUNT'
+    $returned=Invoke-RouterTriggeredComparison $request research {param($r) $script:badNotice}
+    Check ($returned.gate -eq 'unknown') 'F7 malformed alert metrics cannot prevent comparison result return'
+    $deliveredText=Get-Content (Join-Path $env:DT_MODEL_ROUTER_STATE 'transport.jsonl') -Raw
+    Check ($deliveredText -match 'comparison evidence unavailable' -and $deliveredText -notmatch 'SYNTHETIC_PRIVATE_COUNT') 'F7 formatter fallback is fixed and does not expose bad metrics'
     # Fresh CLI process: no preloaded helper can conceal the no-drift dependency.
     Fresh-State 'empty-cli'
     $sources=Join-Path $root 'empty-sources.json'; [IO.File]::WriteAllText($sources,'[]')

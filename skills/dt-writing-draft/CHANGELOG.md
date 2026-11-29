@@ -1,5 +1,7 @@
 # dt-writing-draft changelog
 
+- 0.3.11 (2026-11-29): Shared bench accepts bounded effort reassertions and explains inconclusive comparisons.
+
 - 0.3.10 (2026-11-29): Treat model router signal stops as terminal without retry or fallback; correct shared dispatch ownership.
 
 - 0.3.9 (2026-11-29): Shared model router bench handles retried streams and records safe rejection shapes.
