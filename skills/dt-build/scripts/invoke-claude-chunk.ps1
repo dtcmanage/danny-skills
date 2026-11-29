@@ -189,6 +189,8 @@ if (-not $Preflight) {
     $PromptPath = (Resolve-Path -LiteralPath $PromptPath).Path
     $OutputPath = [System.IO.Path]::GetFullPath($OutputPath)
     $promptText = Get-Content -Raw -LiteralPath $PromptPath
+    . (Join-Path $repoRoot 'scripts/worker-session.ps1')
+    $promptText += "`n$(Get-WorkerSessionRule)`n"
     if (-not $AdHoc) {
         . (Join-Path $PSScriptRoot 'worker-attempt-prompt.ps1')
         try { $promptText = Get-WorkerAttemptPrompt -Text $promptText -Attempt $Attempt }
@@ -341,7 +343,8 @@ if (-not [string]::IsNullOrWhiteSpace($outputDir)) {
 }
 
 $prompt = if ($Preflight) {
-    "Reply with the single word OK and nothing else. Do not inspect or modify files."
+    . (Join-Path $repoRoot 'scripts/worker-session.ps1')
+    "Reply with the single word OK and nothing else. Do not inspect or modify files.`n$(Get-WorkerSessionRule)"
 }
 else {
     $promptText
@@ -415,6 +418,8 @@ try {
     $outputInvocation = New-ClaudeCliInvocation
     $args += $outputInvocation.Arguments
     $startInfo = [System.Diagnostics.ProcessStartInfo]::new()
+    . (Join-Path $repoRoot 'scripts/worker-session.ps1')
+    Set-WorkerSessionEnvironment -StartInfo $startInfo
     $startInfo.Environment.Remove('DT_BUILD_LEAN_BOOTSTRAP') | Out-Null
     # Generate for the worker's actual tree, never the coordinator's cwd. Keep the existing
     # job-specific tool list, MCP flags and model selection in both context modes.

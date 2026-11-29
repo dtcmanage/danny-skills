@@ -60,6 +60,8 @@ New-Item -ItemType Directory -Path $executionDir -Force | Out-Null
 Push-Location $executionDir
 try {
     $msg = 'Reply with the single word OK and nothing else'
+    . (Join-Path $RepoRoot 'scripts/worker-session.ps1')
+    $msg += "`n$(Get-WorkerSessionRule)`n"
     $codexCli = if ([string]::IsNullOrWhiteSpace($CodexCliPath)) { Get-CodexCliPath } else { $CodexCliPath }
     $versionResult = Invoke-CodexProcess -CodexPath $codexCli -Arguments @('--version') -Prompt '' -WorkingDirectory $executionDir -TimeoutMs 10000
     $helpResult = Invoke-CodexProcess -CodexPath $codexCli -Arguments @('exec', '--help') -Prompt '' -WorkingDirectory $executionDir -TimeoutMs 10000

@@ -1,7 +1,11 @@
 foreach ($name in @('DT_JOB_ID','DT_JOB_DIR','DT_BUILD_COORDINATOR_ID')) { Remove-Item -LiteralPath ('Env:'+$name) -ErrorAction SilentlyContinue }
 if ($args -contains '--version') { 'router fake CLI'; exit 0 }
 if ($args -contains 'debug') { Get-Content -LiteralPath (Join-Path $env:CODEX_HOME 'models_cache.json') -Raw; exit 0 }
-$null = [Console]::In.ReadToEnd()
+$workerPrompt = [Console]::In.ReadToEnd()
+if ([Environment]::GetEnvironmentVariables().Contains('CC_SESSION_ID') -or [Environment]::GetEnvironmentVariables().Contains('CC_SESSION_NAME') -or $env:CC_WORKER -cne '1') { throw 'WORKER_SESSION_IDENTITY_LEAK' }
+foreach ($rule in @('report result only','NEVER run dt-session-audit','cc-report --needs-danny','ccv2-close-self')) {
+    if (-not $workerPrompt.Contains($rule)) { throw "WORKER_SESSION_RULE_MISSING: $rule" }
+}
 $vendor = if ($args -contains 'exec') { 'codex' } else { 'claude' }
 [IO.File]::AppendAllText($env:M04_FAKE_ARGS, ($vendor + '|' + ($args -join '|') + "`n"))
 if ($env:M04_FAKE_READER_SIGNAL) {

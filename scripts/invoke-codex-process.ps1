@@ -151,6 +151,8 @@ function Invoke-CodexProcess {
 
     $spec = Get-CodexProcessSpec -CodexPath $CodexPath
     $psi = [System.Diagnostics.ProcessStartInfo]::new()
+    . (Join-Path $PSScriptRoot 'worker-session.ps1')
+    Set-WorkerSessionEnvironment -StartInfo $psi
     $psi.FileName = $spec.file
     $psi.WorkingDirectory = $WorkingDirectory
     $psi.UseShellExecute = $false

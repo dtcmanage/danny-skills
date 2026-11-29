@@ -124,6 +124,7 @@ fi
 echo "[dt-image-gen] model router (advisory, category image-generation): ${ROUTER_PICK:-unavailable}; engine stays gpt-image-2" >&2
 
 CXPROMPT="$(build_prompt)"
+CXPROMPT+=$'\nYou are a worker: report result only. NEVER run dt-session-audit, cc-report --needs-danny, ccv2-close-self, or any session-closing/reporting commands. Do not modify Command Center.\n'
 SAVED=()
 
 for (( i=1; i<=COUNT; i++ )); do
@@ -133,9 +134,9 @@ for (( i=1; i<=COUNT; i++ )); do
 
   set +e
   if [ "${#REF_ARGS[@]}" -gt 0 ]; then
-    printf '%s' "$CXPROMPT" | $TIMEOUT_BIN codex exec --dangerously-bypass-approvals-and-sandbox -s danger-full-access "${REF_ARGS[@]}" - >"$LOG" 2>&1
+    printf '%s' "$CXPROMPT" | env -u CC_SESSION_ID -u CC_SESSION_NAME CC_WORKER=1 $TIMEOUT_BIN codex exec --dangerously-bypass-approvals-and-sandbox -s danger-full-access "${REF_ARGS[@]}" - >"$LOG" 2>&1
   else
-    printf '%s' "$CXPROMPT" | $TIMEOUT_BIN codex exec --dangerously-bypass-approvals-and-sandbox -s danger-full-access - >"$LOG" 2>&1
+    printf '%s' "$CXPROMPT" | env -u CC_SESSION_ID -u CC_SESSION_NAME CC_WORKER=1 $TIMEOUT_BIN codex exec --dangerously-bypass-approvals-and-sandbox -s danger-full-access - >"$LOG" 2>&1
   fi
   rc=$?
   set -e

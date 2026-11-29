@@ -1,5 +1,9 @@
 # dt-build — CHANGELOG
 
+## 2.71.7
+
+- Isolate implementation, read and managed worker environments from parent Command Center identity; require report-only prompts and verify mocked child launches.
+
 ## 2.71.6
 
 - Keep standalone acceptance command logs in cache scratch instead of inherited workstation audit folders; preserve runtime log overrides.

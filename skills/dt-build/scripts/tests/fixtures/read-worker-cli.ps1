@@ -2,6 +2,8 @@
 if ($args -contains '--version') { 'read-worker fixture'; exit 0 }
 if ($args -contains 'debug') { Get-Content -LiteralPath (Join-Path $env:CODEX_HOME 'models_cache.json') -Raw; exit 0 }
 $prompt = [Console]::In.ReadToEnd()
+if ([Environment]::GetEnvironmentVariables().Contains('CC_SESSION_ID') -or [Environment]::GetEnvironmentVariables().Contains('CC_SESSION_NAME') -or $env:CC_WORKER -cne '1') { throw 'READ_WORKER_SESSION_IDENTITY_LEAK' }
+foreach ($rule in @('report result only','NEVER run dt-session-audit','cc-report --needs-danny','ccv2-close-self')) { if (-not $prompt.Contains($rule)) { throw "READ_WORKER_SESSION_RULE_MISSING: $rule" } }
 $output = [regex]::Match($prompt, '(?m)^READ_EXTRACT_OUTPUT_PATH: (.+)$').Groups[1].Value.Trim()
 if (-not $output) { throw 'fixture requires declared output' }
 $vendor = if ($args -contains 'exec') { 'codex' } else { 'claude' }

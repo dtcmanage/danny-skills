@@ -39,6 +39,8 @@ if ($resolvedSkillRoot) { $skillRoot = $resolvedSkillRoot.FullName }
 # Only the headless Codex coordinator opts out of eager canonical reads; authority reads remain mandatory.
 $prompt = @"
 Resume existing managed build $RunId as coordinator $CoordinatorId on $CoordinatorHost.
+You are a worker: report result only. NEVER run dt-session-audit, cc-report --needs-danny, ccv2-close-self, or any Command Center session-closing/reporting commands. Do not modify Command Center.
+The coordinator's dt-job control commands are allowed and required for your duties, including mark-bootstrap and await-danny as instructed below; the explicit dt-job verb prohibitions below still apply.
 Run folder: $runRoot
 Checkpoint: $BuildStatePath
 Your single bootstrap entry read is: pwsh -NoProfile -File "$PSScriptRoot/read-coordinator-rulebook.ps1" -CoordinatorHost $CoordinatorHost
@@ -62,6 +64,8 @@ function ConvertTo-SingleQuoted {
 
 # Win32_Process.Create gives the child a fresh environment, so the wrapper sets what the coordinator needs.
 $lines = [System.Collections.Generic.List[string]]::new()
+$lines.Add('Remove-Item Env:CC_SESSION_ID, Env:CC_SESSION_NAME -ErrorAction SilentlyContinue')
+$lines.Add('$env:CC_WORKER = ''1''')
 $lines.Add("`$env:DT_BUILD_COORDINATOR_ID = $(ConvertTo-SingleQuoted $CoordinatorId)")
 foreach ($name in @('DT_BUILD_STATE_DIR', 'CLAUDE_CONFIG_DIR', 'CODEX_HOME')) {
     $value = [System.Environment]::GetEnvironmentVariable($name)
@@ -162,7 +166,7 @@ try {
         # this launcher's output, inside its tick (and coordinator.lock) for the coordinator's whole life
         # (2026-11-23 on CT202: a launcher returned only when its coordinator exited). The coordinator's
         # own output already goes to its log through the wrapper's *>>.
-        $process = Start-Process -FilePath $pwsh -WorkingDirectory $workDir -PassThru -ArgumentList @('-NoProfile', '-NonInteractive', '-EncodedCommand', $encoded) -Environment @{ DT_BUILD_COORDINATOR_ID = $CoordinatorId } `
+        $process = Start-Process -FilePath $pwsh -WorkingDirectory $workDir -PassThru -ArgumentList @('-NoProfile', '-NonInteractive', '-EncodedCommand', $encoded) -Environment @{ DT_BUILD_COORDINATOR_ID = $CoordinatorId; CC_SESSION_ID = $null; CC_SESSION_NAME = $null; CC_WORKER = '1' } `
             -RedirectStandardOutput '/dev/null' -RedirectStandardError (Join-Path $runRoot "coordinator-$CoordinatorId.wrapper-stderr.log")
         $childPid = [int]$process.Id
     }

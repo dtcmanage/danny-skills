@@ -13,6 +13,8 @@ $script:BenchRoot=$PSScriptRoot
 
 function Set-BenchProcessEncoding {
     param([Diagnostics.ProcessStartInfo]$ProcessInfo, [switch]$Python)
+    . (Join-Path $PSScriptRoot '../../worker-session.ps1')
+    Set-WorkerSessionEnvironment -StartInfo $ProcessInfo
     # Windows console/OEM defaults can encode section signs as control bytes.
     # Both ends of the redirected text protocol must agree on UTF-8.
     $utf8=[Text.UTF8Encoding]::new($false)

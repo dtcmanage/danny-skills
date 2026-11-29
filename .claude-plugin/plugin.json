@@ -1,6 +1,6 @@
 {
   "name": "danny-skills",
-  "version": "1.4.16",
+  "version": "1.4.17",
   "description": "Personal skill pack. Pipeline: dt-plan -> dt-visualize-plan -> optional dt-prototype -> dt-review -> dt-roadmap -> dt-build, with dt-visualize-design rendering finalized designs. Authoring: dt-tune (approval-gated SKILL.md amendments). Session hygiene: dt-session-audit (autonomous end-of-session capture across CLAUDE.md / MEMORY.md / CONTEXT.md / glossary.md), dt-memory-hygiene (periodic bloat cleanup), dt-handoff (single-use session continuity). Writing: dt-writing-draft and dt-writing-edit (sourced drafting and editing for letters, papers, copy). Visual: dt-image-gen (raster image generation via Codex's built-in gpt-image-2 engine, no API key). Git: start-work (tier-classified branch/worktree setup), git-sync-features, git-merge-feature (trunk-based feature workflow shared with Codex).",
   "author": {
     "name": "Danny Thai",
@@ -26,6 +26,7 @@
   ],
   "metadata": {
     "changelog": [
+      "1.4.17 dt-build 2.71.7, dt-review 1.19.7, dt-image-gen 0.4.7, dt-writing-draft 0.3.7, dt-writing-edit 0.4.7: worker session isolation across model router and process wrapper launch paths; ship gate regression coverage; version policy ownership registered.",
       "1.4.16 dt-build 2.71.6: keep standalone acceptance logs in cache scratch; model router: resolve integration-test temp paths across platforms and cover unset TEMP.",
       "1.4.15 dt-roadmap 1.5.6: correct command-intake documentation anchor and stale extractor comments; retain unsupported-wrapper checks and executable-procedure requirements.",
       "1.4.14 dt-roadmap 1.5.5: reject unsupported verification wrappers and require executable procedure commands; ship gate registers disposable command-intake fixtures.",

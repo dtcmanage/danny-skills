@@ -1,6 +1,7 @@
 param([Parameter(Mandatory)][ValidateSet('codex','claude')][string]$Vendor, [Parameter(Mandatory)][string]$EvidenceRoot)
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+$env:CC_SESSION_ID='parent-read-id'; $env:CC_SESSION_NAME='parent-read-name'; $env:CC_WORKER='parent-marker'
 . (Join-Path $PSScriptRoot '../../../../scripts/model-router/dispatch.ps1')
 . (Join-Path $PSScriptRoot '../read-worker-bounds.ps1')
 $root = Join-Path $EvidenceRoot $Vendor
@@ -187,5 +188,6 @@ try {
         } catch { $failures.Add("public $case exception: $($_.Exception.Message)"); "FAIL public $case exception: $_" }
     }
 } finally { Exit-RouterTestCodexHome $fixture }
+Check ($env:CC_SESSION_ID -ceq 'parent-read-id' -and $env:CC_SESSION_NAME -ceq 'parent-read-name' -and $env:CC_WORKER -ceq 'parent-marker') 'read worker preserves parent session environment'
 "Checks: $checks; failures: $($failures.Count)"
 if ($failures.Count) { $failures | ForEach-Object { [Console]::Error.WriteLine($_) }; exit 1 }

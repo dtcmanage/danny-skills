@@ -138,6 +138,8 @@ function Invoke-BoundedReadWorker {
     if ($OutputPath -eq [IO.Path]::GetFullPath($PromptPath)) { throw 'READ_EXTRACT_OUTPUT_IS_PROMPT' }
     # Never infer the artifact from prose. The wrapper appends the exact declared path.
     $Prompt += "`nREAD_EXTRACT_OUTPUT_PATH: $OutputPath`nWrite only this extract artifact. Size limits are SOFT targets; finish within roughly 10% over the target. Do not polish to hit an exact count. Cite source paths and page/sheet/slide/line provenance. Finish after writing the extract. No nested workers, build work, retries or diagnosis. If unfinished, mark PARTIAL and state what remains.`n"
+    . (Join-Path $readRepoRoot 'scripts/worker-session.ps1')
+    $Prompt += "`n$(Get-WorkerSessionRule)`n"
     $meter = New-ReadWorkerMeter -Prompt $Prompt
     $watch = [Diagnostics.Stopwatch]::StartNew()
     $started = Get-Date
@@ -155,6 +157,7 @@ function Invoke-BoundedReadWorker {
         if ($meter.prompt_bytes -ge $ReadMaxInputTokens) { $reason = 'input-token-cap: prompt UTF-8 admission bound' }
         else {
             $info = [Diagnostics.ProcessStartInfo]::new()
+            Set-WorkerSessionEnvironment -StartInfo $info
             $info.FileName = $CliPath
             if ([IO.Path]::GetExtension($CliPath) -eq '.ps1') {
                 $info.FileName = 'pwsh'

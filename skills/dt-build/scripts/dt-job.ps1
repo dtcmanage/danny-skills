@@ -167,7 +167,7 @@ $script:DtJobStderrExcerptLines = 10
 $script:DtJobEnvAllow = @('CODEX_HOME', 'CLAUDE_CONFIG_DIR', 'PATH')
 $script:DtJobEnvSensitive = @('*TOKEN*', '*SECRET*', '*KEY*', '*PASSWORD*')
 # Coordinator identity never reaches a job: a job's dt-job calls must not renew a dead coordinator's lease.
-$script:DtJobEnvExclude = @('DT_BUILD_COORDINATOR_ID', 'DT_BUILD_COORDINATOR_LOCK_HELD', 'DT_BUILD_LEAN_BOOTSTRAP')
+$script:DtJobEnvExclude = @('DT_BUILD_COORDINATOR_ID', 'DT_BUILD_COORDINATOR_LOCK_HELD', 'DT_BUILD_LEAN_BOOTSTRAP', 'CC_SESSION_ID', 'CC_SESSION_NAME')
 $script:DtJobLockDepth = 0
 $script:DtJobLockStream = $null
 $script:DtJobRunnerPath = Join-Path $PSScriptRoot 'dt-job-runner.ps1'
@@ -721,6 +721,9 @@ function Start-DtJobRunner {
         # Never the coordinator identity: the watcher finds a coordinator's processes by that inherited tag,
         # and a job must survive its coordinator's rotation kill.
         foreach ($name in $script:DtJobEnvExclude) { if ([System.Environment]::GetEnvironmentVariable($name)) { $withheld[$name] = $null } }
+        $withheld['CC_SESSION_ID'] = $null
+        $withheld['CC_SESSION_NAME'] = $null
+        $withheld['CC_WORKER'] = '1'
         $process = Start-Process -FilePath $pwsh -WorkingDirectory $workDir -PassThru -ArgumentList ($runnerArgs -join ' ') `
             -RedirectStandardInput '/dev/null' -RedirectStandardOutput (Join-Path $jobDir 'runner-stdout.log') -RedirectStandardError (Join-Path $jobDir 'runner-stderr.log') -Environment $withheld
         $runnerPid = $process.Id

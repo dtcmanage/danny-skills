@@ -532,6 +532,7 @@ strict-unset-exact-exit|0|1|Set-StrictMode -Version Latest; Write-Output x; exit
     $copySecurityRoot=Join-Path $tempRoot 'job-copy/scripts/security'
     New-Item -ItemType Directory -Path $copySecurityRoot -Force | Out-Null
     Copy-Item -LiteralPath (Join-Path $scriptDir '../../../scripts/security/redact-secrets.ps1') -Destination $copySecurityRoot
+    Copy-Item -LiteralPath (Join-Path $scriptDir '../../../scripts/worker-session.ps1') -Destination (Split-Path -Parent $copySecurityRoot)
     $copyRun=New-RunFolder 'exact-form-jobs'
     foreach ($case in @(
         @{command='cmd /c exit 3; exit $LASTEXITCODE';code=3},

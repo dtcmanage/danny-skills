@@ -64,7 +64,9 @@ for line in sys.stdin:
   assert p['developerInstructions']==''
   assert p['baseInstructions']==('You are a benchmark response generator. Solve the supplied task from its prompt '
    'and embedded fixtures only. Return only the requested answer text in one final response. '
-   'Do not use tools, inspect files, execute commands, ask questions, or describe planned actions.')
+   'Do not use tools, inspect files, execute commands, ask questions, or describe planned actions.\n'
+   'You are a worker: report result only. NEVER run dt-session-audit, cc-report --needs-danny, '
+   'ccv2-close-self, or any session-closing/reporting commands. Do not modify Command Center.')
   emit({'id':rid,'result':{'model':'gpt-6-luna' if scenario=='model' else p['model'],'reasoningEffort':'high','modelProvider':'openai','thread':{'id':'' if scenario=='id' else 't','turns':[]}}});continue
  if m=='turn/start':
   p=q['params'];assert p['environments']==[] and p['model']=='gpt-6.1-sol' and p['effort']=='high'

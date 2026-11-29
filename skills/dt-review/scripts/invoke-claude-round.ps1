@@ -81,6 +81,7 @@ function Invoke-ClaudeProcess {
     )
 
     $startInfo = [System.Diagnostics.ProcessStartInfo]::new()
+    Set-WorkerSessionEnvironment -StartInfo $startInfo
     # Claude Code strips its sign-in token from tool shells; restore it on the child only (never logged).
     $null = Set-ClaudeHeadlessAuth -StartInfo $startInfo
     $cliExtension = [System.IO.Path]::GetExtension($CliPath).ToLowerInvariant()
@@ -201,6 +202,7 @@ if ($ReasoningEffort -cne $tierDefaultEffort -and [string]::IsNullOrWhiteSpace($
 
 . (Join-Path $RepoRoot 'scripts\claude-cli-result.ps1')
 . (Join-Path $RepoRoot 'scripts/claude-headless-auth.ps1')
+. (Join-Path $RepoRoot 'scripts/worker-session.ps1')
 $claudeCli = Get-ClaudeCliPath
 $executionDir = Join-Path ([System.IO.Path]::GetTempPath()) ("dt-review-claude-exec-{0}" -f [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $executionDir -Force | Out-Null
@@ -212,7 +214,7 @@ if ($Preflight) {
         $preflightArgs = @('-p', '--model', $RequestedModel, '--effort', $ReasoningEffort, '--permission-mode', 'default', '--output-format', 'json')
         $preflightArgs += $outputInvocation.Arguments
         $result = Invoke-ClaudeProcess -CliPath $claudeCli -Arguments $preflightArgs `
-            -Prompt 'Reply with the single word OK and nothing else. Do not inspect or modify files.' `
+            -Prompt ("Reply with the single word OK and nothing else. Do not inspect or modify files.`n" + (Get-WorkerSessionRule)) `
             -WorkingDirectory $executionDir -TimeoutMs $TimeoutMs
         if ($result.timed_out) { throw "Claude preflight exceeded ${TimeoutMs}ms." }
         if ($result.exit_code -ne 0) { throw "Claude preflight exited $($result.exit_code): $($result.stderr.Trim())" }

@@ -199,6 +199,8 @@ function Invoke-RouterCategoryCall {
         } finally { Remove-Item -LiteralPath $out -Force -ErrorAction SilentlyContinue }
     }
     $psi = [Diagnostics.ProcessStartInfo]::new()
+    . (Join-Path $PSScriptRoot '../worker-session.ps1')
+    Set-WorkerSessionEnvironment -StartInfo $psi
     $cli = (Get-Command claude -ErrorAction Stop).Source
     if ([IO.Path]::GetExtension($cli) -eq '.ps1') {
         $psi.FileName = (Get-Command pwsh -ErrorAction Stop).Source

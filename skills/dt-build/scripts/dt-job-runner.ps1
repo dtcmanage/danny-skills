@@ -10,6 +10,9 @@ param(
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+# This is already the detached child (including the Windows registry launch path).
+Remove-Item Env:CC_SESSION_ID, Env:CC_SESSION_NAME -ErrorAction SilentlyContinue
+$env:CC_WORKER = '1'
 . (Join-Path $PSScriptRoot 'toolbox-path.ps1')
 Enable-DtBuildToolboxPath
 
@@ -273,6 +276,9 @@ try {
         # The runner's own heartbeat settings come from the caller too.
         foreach ($property in @($spec.environment.PSObject.Properties | Where-Object { $_.Name -like 'DT_JOB_*' })) { [System.Environment]::SetEnvironmentVariable($property.Name, [string]$property.Value) }
     }
+    # Scrub after spec restoration: even legacy or explicit -PassEnv cannot restore session identity.
+    . (Join-Path $DtJobRepoRoot 'scripts/worker-session.ps1')
+    Set-WorkerSessionEnvironment -StartInfo $psi
     # Legacy specs can restore the headless caller's system-only PATH. Repair
     # the child environment after restoration as well as this runner's PATH.
     $psi.Environment['PATH'] = Get-DtBuildToolboxPath -Path $psi.Environment['PATH']

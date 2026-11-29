@@ -365,9 +365,13 @@ class Server:
             options['creationflags'] = subprocess.CREATE_NO_WINDOW
         else:
             options['start_new_session'] = True
+        worker_environment = dict(os.environ if environment is None else environment)
+        for key in ('CC_SESSION_ID', 'CC_SESSION_NAME'):
+            worker_environment.pop(key, None)
+        worker_environment['CC_WORKER'] = '1'
         self.process = subprocess.Popen(args, cwd=cwd, stdin=subprocess.PIPE,
                                         stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                                        env=environment,
+                                        env=worker_environment,
                                         **options)
         self.deadline = deadline
         self.messages: queue.Queue[str] = queue.Queue(maxsize=64)

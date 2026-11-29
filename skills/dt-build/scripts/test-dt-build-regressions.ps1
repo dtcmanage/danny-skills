@@ -1603,7 +1603,8 @@ Write-Envelope $report
             $cliArgs=if($lane -eq 'codex'){@('-CodexCliPath',$fakeCodex)}else{@('-ClaudeCliPath',$fakeClaude,'-Model','claude-sonnet-5')}
             $env:DT_FAKE_CODEX_MODE='success';$env:DT_FAKE_CLAUDE_MODE='success'
             & pwsh -NoProfile -File (Join-Path $scriptDir "invoke-$lane-chunk.ps1") -ProjectPath $workingTree -PromptPath $unicodePrompt -OutputPath $out -Category routine-coding -Effort medium -SelectionReason 'Unicode transport fixture' -Json @cliArgs *> $null
-            $expectedPrompt = $unicodePromptText + "`nWorker output identity: return the structured dt-build report and echo exactly ``attempt: 1`` in its attempt field.`n"
+            . (Join-Path $repoRoot 'scripts/worker-session.ps1')
+            $expectedPrompt = $unicodePromptText + "`n$(Get-WorkerSessionRule)`n" + "`nWorker output identity: return the structured dt-build report and echo exactly ``attempt: 1`` in its attempt field.`n"
             $check=@{lane=$lane;success=($LASTEXITCODE -eq 0);prompt=((Get-Content -Raw $env:DT_FAKE_UNICODE_PROMPT) -ceq $expectedPrompt);answer=((Get-Content -Raw $out).Contains($unicode));stream=((Get-Content -Raw "$out.stream.log").Contains($unicode))}
             Write-Output "UNICODE: $lane success=$($check.success); prompt=$($check.prompt); answer=$($check.answer); stream=$($check.stream)"
             $unicodeResults+=$check

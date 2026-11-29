@@ -18,7 +18,7 @@ foreach ($suite in @(
 }
 $cheap = @($all | Where-Object Skill -eq '*')
 $build = @(Select-GateSteps -ChangedPaths @('skills/dt-build/scripts/a.ps1'))
-Assert-Gate ($build.Count -eq $cheap.Count + 7) 'dt-build selects its seven suites and every cheap check'
+Assert-Gate ($build.Count -eq $cheap.Count + 8) 'dt-build selects its eight suites and every cheap check'
 Assert-Gate (@($build | Where-Object { $_.Skill -notin @('*','dt-build') }).Count -eq 0) 'dt-build excludes unrelated suites'
 foreach ($path in @(
     'skills/dt-build/scripts/build-acceptance-ledger.ps1',
@@ -39,12 +39,13 @@ $dispatchSource = [IO.File]::ReadAllText((Join-Path $repo 'scripts/model-router/
 Assert-Gate ($dispatchSource.Contains("'test-dispatch-real-wrappers.ps1'") -and $dispatchSource.Contains("'test_dispatch_read_guard.py'")) 'dispatch aggregate runs real wrappers and read guard'
 foreach ($consumer in @('dt-review','dt-image-gen','dt-writing-draft','dt-writing-edit')) {
     Assert-Gate (@(Select-GateSteps -ChangedPaths @("skills/$consumer/SKILL.md") | Where-Object Name -eq 'router-dispatch').Count -eq 1) "shared dispatch consumer $consumer selects aggregate"
+    Assert-Gate (@(Select-GateSteps -ChangedPaths @("skills/$consumer/SKILL.md") | Where-Object Name -eq 'worker-session').Count -eq 1) "shared worker-session consumer $consumer selects isolation regression"
 }
 foreach ($path in @('scripts/a.ps1','references/a.md','tools/a.ps1','.ship.json','.claude-plugin/unknown.json','README.md','skills/unknown/a.ps1')) {
     Assert-Gate (@(Select-GateSteps -ChangedPaths @($path)).Count -eq $all.Count) "full gate for shared/unknown $path"
 }
 Assert-Gate (@(Select-GateSteps -ChangedPaths @()).Count -eq $cheap.Count) 'empty diff keeps cheap checks'
-Assert-Gate (@(Select-GateSteps -ChangedPaths @('skills/dt-review/SKILL.md')).Count -eq $cheap.Count + 3) 'review selects both suites and shared dispatch coverage'
+Assert-Gate (@(Select-GateSteps -ChangedPaths @('skills/dt-review/SKILL.md')).Count -eq $cheap.Count + 4) 'review selects both suites, shared dispatch and worker isolation coverage'
 Assert-Gate (@(Select-GateSteps -ChangedPaths @('skills/dt-build/a') -Full).Count -eq $all.Count) 'Full overrides selection'
 
 $fixture = Join-Path ([IO.Path]::GetTempPath()) ('gate-tests-' + [guid]::NewGuid().ToString('N'))

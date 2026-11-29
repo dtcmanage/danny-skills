@@ -4,10 +4,33 @@ import json
 from pathlib import Path
 import sys
 import pytest
+import os
+import time
 BENCH = Path(__file__).resolve().parents[1] / 'bench'
 sys.path.insert(0, str(BENCH))
 import codex_appserver as transport
 import bench_engine as engine
+
+
+@pytest.mark.parametrize('explicit_environment', [False, True])
+def test_server_child_drops_session_identity_without_mutating_caller(tmp_path, monkeypatch, explicit_environment):
+    for key, value in {'CC_SESSION_ID': 'parent-id', 'CC_SESSION_NAME': 'parent-name', 'CC_WORKER': 'parent-marker'}.items():
+        monkeypatch.setenv(key, value)
+    before = dict(os.environ)
+    environment = dict(before) if explicit_environment else None
+    probe = tmp_path / 'environment-probe.py'
+    probe.write_text('import json, os\nprint(json.dumps(dict(os.environ)), flush=True)\n')
+    server = transport.Server([sys.executable, str(probe)], {}, tmp_path, time.monotonic() + 10, environment)
+    try:
+        child = json.loads(server.messages.get(timeout=5))
+        assert 'CC_SESSION_ID' not in child and 'CC_SESSION_NAME' not in child
+        assert child['CC_WORKER'] == '1'
+        assert child['PATH'] == before['PATH']
+    finally:
+        server.close()
+    assert dict(os.environ) == before
+    if explicit_environment:
+        assert environment == before
 
 
 @pytest.fixture(autouse=True)
@@ -816,7 +839,10 @@ def test_structural_codex_judge_failure_does_not_retry_rep(tmp_path, monkeypatch
             return {'status': 'ok', 'answer': 'OK'}
         return {'status': 'unknown', 'failure_category': 'protocol' if request['vendor'] == 'codex' else 'transport',
                 'detail': 'malformed delta' if request['vendor'] == 'codex' else 'timeout'}
-    result = synthetic_run(tmp_path, monkeypatch, dispatch, grader='rubric', parallel=6)
+    # This case requires a successful Codex answer before six judge failures.
+    # Serialize synthetic calls to establish that premise; the 32-lane test above
+    # covers concurrent threshold overshoot independently.
+    result = synthetic_run(tmp_path, monkeypatch, dispatch, grader='rubric', parallel=1)
     assert not result.get('halted')  # Successful Codex answers preclude the threshold stop.
     assert result['outcomes'] and all(row['attempt'] == 1 for row in result['outcomes'])
     assert all(row['status'] == 'unknown' and len(row['judge_scores']) == 2 for row in result['outcomes'])

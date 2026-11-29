@@ -18,6 +18,9 @@ $fixture=Enter-RouterTestCodexHome
 $env:DT_MODEL_ROUTER_STATE=Join-Path $temp 'state'; [void][IO.Directory]::CreateDirectory($env:DT_MODEL_ROUTER_STATE)
 $env:M04_FAKE_ARGS=Join-Path $temp 'args.log'; [IO.File]::WriteAllText($env:M04_FAKE_ARGS,'')
 $env:M04_REPO_ROOT=(Resolve-Path (Join-Path $PSScriptRoot '../../..')).Path
+$sessionEnvironment=@{}
+foreach ($name in @('CC_SESSION_ID','CC_SESSION_NAME','CC_WORKER')) { $sessionEnvironment[$name]=[Environment]::GetEnvironmentVariable($name) }
+$env:CC_SESSION_ID='parent-dispatch-id'; $env:CC_SESSION_NAME='parent-dispatch-name'; $env:CC_WORKER='parent-marker'
 $checks=0
 function Check([bool]$Condition,[string]$Name) { if (-not $Condition) { Get-ChildItem -LiteralPath $temp -Filter '*.provenance.json' -File -Recurse | ForEach-Object { try { $ev=Read-RouterDispatchEvidence $_.FullName; [Console]::Error.WriteLine(("FAILED_CHECK_EVIDENCE: {0} termination_reason={1} exit_code={2} execution_result={3}" -f $_.FullName,(Get-DispatchValue $ev 'termination_reason'),$(if ((Get-DispatchValue $ev 'termination_reason') -match 'exited (-?\d+)') { $Matches[1] } elseif ($ev.execution_result -eq 'success') { 0 } elseif ($ev.PSObject.Properties['dispatch_attempts'] -and @($ev.dispatch_attempts).Count) { $ev.dispatch_attempts[-1].exit_code } else { 'unknown' }),(Get-DispatchValue $ev 'execution_result'))) } catch {} }; throw "FAIL: $Name" }; $script:checks++; "PASS: $Name" }
 function Reject([scriptblock]$Action,[string]$Pattern) { try { & $Action | Out-Null } catch { Check ($_.Exception.Message -match $Pattern) "reject $Pattern ($($_.Exception.Message))"; return }; throw "FAIL: accepted $Pattern" }
@@ -31,6 +34,7 @@ $real={ param($Vendor,$Arguments)
     $adapter[$Vendor+'CliPath']=Join-Path $fixture.root 'dispatch-fake-cli.ps1'
     if ((Resolve-Path -LiteralPath $adapter[$Vendor+'CliPath']).Path -ne (Resolve-Path -LiteralPath (Join-Path $fixture.root 'dispatch-fake-cli.ps1')).Path) { throw 'FAKE_CLI_REQUIRED' }
     & (Join-Path $PSScriptRoot "../../../skills/dt-build/scripts/invoke-$Vendor-chunk.ps1") @adapter | Out-Null
+    Check ($env:CC_SESSION_ID -ceq 'parent-dispatch-id' -and $env:CC_SESSION_NAME -ceq 'parent-dispatch-name' -and $env:CC_WORKER -ceq 'parent-marker') "parent identity preserved after $Vendor dispatch" | Out-Null
 }
 function Read-Evidence([string]$Path) { Get-Content -LiteralPath ($Path+'.provenance.json') -Raw | ConvertFrom-Json -Depth 40 -DateKind String }
 function Invoke-FakeCliWrapper([string]$Vendor,[hashtable]$Arguments) {
@@ -347,6 +351,7 @@ if ($args -contains 'exec') {
     . (Join-Path $PSScriptRoot 'dispatch-evidence-cases.ps1')
     "SUMMARY: $checks real-wrapper checks; fake CLIs only"
 } finally {
+    foreach($name in $sessionEnvironment.Keys) { [Environment]::SetEnvironmentVariable($name,$sessionEnvironment[$name],'Process') }
     Exit-RouterTestCodexHome $fixture
     foreach($name in $saved.Keys) { [Environment]::SetEnvironmentVariable($name,$saved[$name],'Process') }
     $fixturePrefix=[IO.Path]::GetFullPath($wrapperFixtureTempBase).TrimEnd([IO.Path]::DirectorySeparatorChar)+[IO.Path]::DirectorySeparatorChar

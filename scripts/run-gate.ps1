@@ -28,6 +28,7 @@ function Get-GateSteps {
         # read guard. Acceptance and wrapper consumers live under dt-build.
         @{ Name='router-dispatch'; Skill='dt-build'; Consumers=@('dt-review','dt-image-gen','dt-writing-draft','dt-writing-edit'); Command='& ./scripts/model-router/tests/test-dispatch.ps1'; Slots=4 }
         @{ Name='versioning-tests'; Skill=''; Command='& ./scripts/test-versioning-policy.ps1' }
+        @{ Name='worker-session'; Skill='dt-build'; Consumers=@('dt-review','dt-image-gen','dt-writing-draft','dt-writing-edit'); Command='& ./scripts/tests/test-worker-session.ps1' }
         @{ Name='review'; Skill='dt-review'; Command='& ./skills/dt-review/tests/run-tests.ps1' }
         @{ Name='host-adapters'; Skill='dt-build'; Command='& ./skills/dt-build/scripts/tests/test-host-adapters.ps1' }
         @{ Name='worktree-deps'; Skill='dt-build'; Command='& ./skills/dt-build/scripts/tests/test-prepare-worktree-deps.ps1' }

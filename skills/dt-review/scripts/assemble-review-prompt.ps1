@@ -260,6 +260,8 @@ if ($previousReviewPath) {
     }
 }
 
+. (Join-Path $RepoRoot 'scripts/worker-session.ps1')
+$parts.Add((Get-WorkerSessionRule))
 $prompt = ($parts -join "`n`n") + "`n"
 $promptBytes = [System.Text.Encoding]::UTF8.GetByteCount($prompt)
 
