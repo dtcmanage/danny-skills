@@ -12,7 +12,8 @@ never executes a candidate's install or download instructions. React renders in
 JSDOM; Tailwind utilities are compiled and DOM selection/preservation are asserted.
 This checks behavior and computed layout rules, not pixel appearance in Chromium.
 
-Windows alone owns benchmark/research execution, approvals and reporting; Mac is an observer.
+CT202 (ai-workspace, Linux) owns benchmark/research execution, approvals and reporting;
+Windows and Mac are read-only observers of the published roster.
 
 Quota guard refusals halt the comparison with `status: deferred` in the bench ledger,
 including the blocked vendor and `resume_after_utc`. If no reset is known, that time
@@ -26,11 +27,11 @@ rates by job, tier, model and effort. Unknown and ungraded rows are excluded fro
 denominators; an all-unknown group has a null rate. Neither command edits history.
 Comparative verdicts remain conservative: unresolved unknowns prevent a decision or proposal.
 
-Research, eligible new-model detection and observed performance drift automatically request comparisons. Benchmark execution generates the golden-review page and pending state. The weekly report surfaces pending approval. To review the actual Windows bank, use the permanent router bench state:
+Research, eligible new-model detection and observed performance drift automatically request comparisons. Benchmark execution generates the golden-review page and pending state. The weekly report surfaces pending approval. To review the owner's bank, use its permanent router bench state:
 
-```powershell
-cd "D:\Claude\_Claude-Workspace\Skill Creation\danny-skills"
-python scripts/model-router/bench/review.py --state "../model-router/state/bench" --port 0
+```bash
+cd "/home/danny/Claude/_Claude-Workspace/Skill Creation/danny-skills"
+python3 scripts/model-router/bench/review.py --state "/home/danny/Claude/_Claude-Workspace/Skill Creation/model-router/state/bench" --port 0
 ```
 
 Open the printed `http://127.0.0.1:<port>` URL to save choices. The generated HTML
@@ -48,6 +49,25 @@ are excluded. Framework metadata remains provisional. The server binds only
 token. It sends no alerts and changes no runner, trigger, roster, or live state.
 
 ## Release test counts
+
+On CT202, run the router Python suite with the standard build-test interpreter
+(`/home/danny/.local/share/build-test-venv/bin/python`), which supplies pytest,
+FastAPI, Pydantic and HTTPX. The default workspace `python3` lacks the endpoint
+grader dependencies. Install the locked UI harness dependencies in each worktree;
+do not link another checkout's `node_modules`.
+
+```bash
+cd "/home/danny/Claude/_Claude-Workspace/Skill Creation/danny-skills"
+npm ci --prefix scripts/model-router/bench/tasks/ui-frontend-card/harness --no-audit --no-fund
+```
+
+```bash
+cd "/home/danny/Claude/_Claude-Workspace/Skill Creation/danny-skills"
+/home/danny/.local/share/build-test-venv/bin/python -m pytest scripts/model-router/tests -n 4 --dist loadfile -q
+```
+
+Substitute the isolated worktree path in both commands when testing a feature.
+The release gate resolves this interpreter through `scripts/lib/resolve-test-python.ps1`.
 
 The combined Windows gate declares 23 suites: the previous 20 plus cache-duration,
 judge-effort and proposal-validity regressions. Read the generated evidence for the
@@ -73,8 +93,26 @@ The disabled code-mode host still declares custom `functions.exec` and function
 only after verified controls and the captured disabled-host warning for the same
 turn. Tool invocation attempts remain forbidden. The final raw message may carry
 `status: completed` and empty `annotations` and `logprobs`; other values fail closed.
-Raw-evidence failures retain only a fixed reason (`raw_item_invalid:<fixed type or
-OTHER>`, `response_count`, or `answer_mismatch`), never raw item data.
+Raw-evidence failures retain a fixed reason (`raw_item_invalid:<fixed type or
+OTHER>`, `response_count`, `answer_mismatch`, or `protocol_shape`). Rejected raw
+items also retain schema type/key names and hashes of unfamiliar names, never
+item values or text. Processing stops at 128 rejected shapes instead of dropping
+additional diagnostics.
+
+Codex 0.171 retries dropped streams inside the same turn. A matching
+`error` with `willRetry:true` abandons the current inference evidence; up to five
+such notifications are accepted (the default OpenAI provider retry limit).
+Unknown raw types in the accepted attempt still fail, and tool calls, reroutes,
+malformed event envelopes and reused response IDs remain forbidden across retries.
+The final attempt requires exactly one valid response with matching final text
+and usage. After retry, latest-response usage (`last`) is checked separately from
+thread totals. Aggregate usage preserves observed abandoned spend;
+`abandoned_usage` reports its observed difference from final-response usage.
+An abandoned attempt without complete usage observations sets `usage_partial`
+and `abandoned_usage_partial`; observed zeros alongside these flags do not prove
+zero spend. Old transports without `last` use the prior observed usage baseline.
+Hidden retry notifications do not authorize discarding evidence. The historical
+`OTHER` item type remains unproven until safe shape evidence identifies it.
 
 Every real comparison generates the installed app-server JSON schema before any model
 call, writes `bench/protocol-schema.json`, and includes new methods in its report.
