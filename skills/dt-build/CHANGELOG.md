@@ -1,5 +1,9 @@
 # dt-build — CHANGELOG
 
+## 2.71.8
+
+- Workers launched through the shared worker-session helper run in their own process session on Linux, so a launcher group SIGTERM cannot orphan them; dispatch.ps1 traps SIGTERM, still collects the worker report and stamps provenance execution_result=terminated with signal and time.
+
 ## 2.71.7
 
 - Isolate implementation, read and managed worker environments from parent Command Center identity; require report-only prompts and verify mocked child launches.

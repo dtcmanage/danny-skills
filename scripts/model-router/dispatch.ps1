@@ -19,6 +19,7 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'resolve-model.ps1')
 . (Join-Path $PSScriptRoot 'dispatch-evidence.ps1')
+. (Join-Path $PSScriptRoot 'dispatch-signal-guard.ps1')
 
 function New-RouterWrapperInvoker {
     param([string]$WrapperDirectory = (Join-Path $PSScriptRoot '../../skills/dt-build/scripts'))
@@ -151,9 +152,18 @@ function Invoke-RouterDispatch {
 if ($MyInvocation.InvocationName -ne '.') {
     if (-not $Live) { throw 'DISPATCH_LIVE_REQUIRED: model calls require -Live' }
     $options = @{}; foreach ($key in $PSBoundParameters.Keys) { $options[$key] = $PSBoundParameters[$key] }
+    # A SIGTERM to the launcher's group must not orphan the worker's report: keep running, then stamp it.
+    $null = Register-DispatchSignalGuard
     $row = Invoke-RouterDispatch -Options $options
-    $row
+    $provenancePath = [IO.Path]::GetFullPath($OutputPath) + '.provenance.json'
+    $receipt = Get-DispatchSignalReceipt
+    if ($receipt) {
+        $stamped = Set-DispatchTerminatedEvidence -Path $provenancePath -Receipt $receipt
+        if ($stamped) { $row = $stamped }
+    }
+    # The caller may be gone after a SIGTERM; a closed stdout must not lose the stamped evidence.
+    try { $row } catch { }
     # Preserve execution failure separately from worker report/acceptance failure.
-    $evidence = Read-RouterDispatchEvidence -Path ([IO.Path]::GetFullPath($OutputPath) + '.provenance.json')
+    $evidence = Read-RouterDispatchEvidence -Path $provenancePath
     if ($evidence.execution_result -ne 'success' -or (Get-DispatchValue $evidence 'failure_category') -or (Get-DispatchValue $evidence 'pass') -eq $false) { exit 1 }
 }

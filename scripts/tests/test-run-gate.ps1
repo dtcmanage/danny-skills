@@ -18,7 +18,7 @@ foreach ($suite in @(
 }
 $cheap = @($all | Where-Object Skill -eq '*')
 $build = @(Select-GateSteps -ChangedPaths @('skills/dt-build/scripts/a.ps1'))
-Assert-Gate ($build.Count -eq $cheap.Count + 8) 'dt-build selects its eight suites and every cheap check'
+Assert-Gate ($build.Count -eq $cheap.Count + 9) 'dt-build selects its nine suites and every cheap check'
 Assert-Gate (@($build | Where-Object { $_.Skill -notin @('*','dt-build') }).Count -eq 0) 'dt-build excludes unrelated suites'
 foreach ($path in @(
     'skills/dt-build/scripts/build-acceptance-ledger.ps1',

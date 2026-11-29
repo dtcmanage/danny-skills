@@ -168,6 +168,7 @@ function Invoke-CodexProcess {
     foreach ($arg in @($spec.prefix_args) + @($Arguments)) {
         [void]$psi.ArgumentList.Add([string]$arg)
     }
+    $null = Set-WorkerOwnSession -StartInfo $psi
 
     $process = [System.Diagnostics.Process]::new()
     $process.StartInfo = $psi

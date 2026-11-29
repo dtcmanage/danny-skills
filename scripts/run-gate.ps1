@@ -43,6 +43,7 @@ function Get-GateSteps {
         @{ Name='preflight'; Skill='*'; Command='& ./scripts/test-preflight.ps1 -Scope gate' }
         @{ Name='preflight-tests'; Skill='*'; Command='& ./scripts/tests/test-test-preflight.ps1' }
         @{ Name='gate-runner-tests'; Skill='*'; Command='& ./scripts/tests/test-run-gate.ps1' }
+        @{ Name='dispatch-signal-guard'; Skill='dt-build'; Command='& ./scripts/model-router/tests/test-dispatch-signal-guard.ps1' }
         @{ Name='runtime-admission'; Skill='dt-build'; Command='& ./scripts/tests/test-runtime-admission.ps1' }
         @{ Name='checkout-freshness'; Skill=''; Command='if ($IsLinux) { & $env:DANNY_SKILLS_TEST_PYTHON -m pytest -n ([Math]::Min(2,[int]$env:DT_TEST_WORKER_LIMIT)) scripts/tests/test_refresh_checkout.py -q; exit $LASTEXITCODE }'; Slots=2 }
         @{ Name='eastern-time'; Skill='*'; Command='& $env:DANNY_SKILLS_TEST_PYTHON -m unittest scripts/tests/test_eastern_time.py; exit $LASTEXITCODE' }

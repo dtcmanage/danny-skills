@@ -474,6 +474,7 @@ try {
     . (Join-Path $PSScriptRoot 'worker-standing-rules.ps1')
     if (-not $Preflight) { $startInfo.Environment['DT_BUILD_LOG_DIR'] = Get-WorkerLogDirectory -ProjectRoot $projectRoot -OutputPath $OutputPath -Label 'claude' }
     foreach ($arg in @($prefixArgs) + @($args)) { [void]$startInfo.ArgumentList.Add($arg) }
+    $null = Set-WorkerOwnSession -StartInfo $startInfo
 
     :dispatch do {
     $diagnosis = $null

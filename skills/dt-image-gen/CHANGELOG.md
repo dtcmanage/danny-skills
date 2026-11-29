@@ -1,5 +1,7 @@
 # dt-image-gen changelog
 
+- 0.4.8 (2026-11-29): Workers launched through the shared worker-session helper run in their own process session on Linux, so a launcher group SIGTERM cannot orphan them; dispatch.ps1 traps SIGTERM, still collects the worker report and stamps provenance execution_result=terminated with signal and time.
+
 - 0.4.7 (2026-11-29): Isolate direct image workers and shared model launches from parent session identity; require report-only prompts.
 
 - 0.4.6 (2026-11-28): Preserve the fixed image-generation route while supporting backward-compatible category exceptions in the shared roster.

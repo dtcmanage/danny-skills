@@ -605,6 +605,7 @@ try {
     . (Join-Path $PSScriptRoot 'worker-standing-rules.ps1')
     if (-not $Preflight) { $startInfo.Environment['DT_BUILD_LOG_DIR'] = Get-WorkerLogDirectory -ProjectRoot $projectRoot -OutputPath $OutputPath -Label 'codex' }
     foreach ($arg in @($prefixArgs) + @($args)) { [void]$startInfo.ArgumentList.Add($arg) }
+    $null = Set-WorkerOwnSession -StartInfo $startInfo
 
     $readOnlyBefore = if ($verifyReadOnly) { Get-ReadOnlyTreeSnapshot -Root $projectRoot -IgnoreDir (Split-Path -Parent $OutputPath) } else { $null }
     :dispatch do {

@@ -1,5 +1,7 @@
 # dt-review changelog
 
+- 1.19.8 (2026-11-29): Workers launched through the shared worker-session helper run in their own process session on Linux, so a launcher group SIGTERM cannot orphan them; dispatch.ps1 traps SIGTERM, still collects the worker report and stamps provenance execution_result=terminated with signal and time.
+
 - 1.19.7 (2026-11-29): Isolate review and preflight child environments and emit report-only reviewer prompts while preserving transport bytes.
 
 - 1.19.6 (2026-11-28): Honor category-specific review and planning model choices and their effective other-vendor backups through the shared router.

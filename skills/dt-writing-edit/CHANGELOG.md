@@ -1,5 +1,7 @@
 # dt-writing-edit changelog
 
+- 0.4.8 (2026-11-29): Workers launched through the shared worker-session helper run in their own process session on Linux, so a launcher group SIGTERM cannot orphan them; dispatch.ps1 traps SIGTERM, still collects the worker report and stamps provenance execution_result=terminated with signal and time.
+
 - 0.4.7 (2026-11-29): Apply shared model worker session isolation and report-only worker prompts.
 
 - 0.4.6 (2026-11-28): Honor effective category routes and backups from the shared roster while retaining the long-form-writing job defaults.
