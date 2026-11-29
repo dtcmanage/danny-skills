@@ -292,6 +292,8 @@ function Invoke-RouterBench {
         [int]$TimeoutMs=120000,[double]$GraderTimeout=30,[int]$LockTimeoutMs=14400000)
     # Bind all shared state readers/diagnosis to the explicit router root.
     Assert-RouterOwner -Action 'Benchmark execution'
+    & python (Join-Path $script:BenchRoot 'review.py') --state (Join-Path $StateDir 'bench') --tasks $Tasks --bank-freeze check
+    if ($LASTEXITCODE -ne 0) { throw 'Bank freeze refused benchmark execution; see changed paths above.' }
     # Load proposal dependencies before binding explicit state readers locally.
     if ($Trigger -eq 'manual') { . (Join-Path $script:BenchRoot '../build-roster.ps1') }
     $benchStateRoot=[IO.Path]::GetFullPath($StateDir)

@@ -1,6 +1,6 @@
 {
   "name": "danny-skills",
-  "version": "1.4.23",
+  "version": "1.4.24",
   "description": "Personal skill pack. Pipeline: dt-plan -> dt-visualize-plan -> optional dt-prototype -> dt-review -> dt-roadmap -> dt-build, with dt-visualize-design rendering finalized designs. Authoring: dt-tune (approval-gated SKILL.md amendments). Session hygiene: dt-session-audit (autonomous end-of-session capture across CLAUDE.md / MEMORY.md / CONTEXT.md / glossary.md), dt-memory-hygiene (periodic bloat cleanup), dt-handoff (single-use session continuity). Writing: dt-writing-draft and dt-writing-edit (sourced drafting and editing for letters, papers, copy). Visual: dt-image-gen (raster image generation via Codex's built-in gpt-image-2 engine, no API key). Git: start-work (tier-classified branch/worktree setup), git-sync-features, git-merge-feature (trunk-based feature workflow shared with Codex).",
   "author": {
     "name": "Danny Thai",
@@ -26,6 +26,7 @@
   ],
   "metadata": {
     "changelog": [
+      "1.4.24 Model router: freeze the golden-review bank with changed-path refusals, explicit unfreeze and ship gate checks; version policy owners declared; dt-build 2.71.13, dt-image-gen 0.4.11, dt-review 1.19.11, dt-writing-draft 0.3.13, dt-writing-edit 0.4.13.",
       "1.4.23 model router: detach Linux worker stdio and immediately stamp HUP/INT/TERM; preserve terminal intentional stops, retry and non-Linux launch behavior; dt-build 2.71.12, dt-pipeline 0.2.4, dt-writing-draft 0.3.12, dt-writing-edit 0.4.12. Known residuals: callback writer race, outcome-index lag and forced-kill temp cleanup.",
       "1.4.22 dt-build 2.71.11, dt-review 1.19.10, dt-image-gen 0.4.10, dt-writing-draft 0.3.11, dt-writing-edit 0.4.11: model router accepts exact requested-effort controls and distinguishes inconclusive judging from infrastructure failures without changing alert dedupe.",
       "1.4.21 model router: intentional signal stops never retry, diagnose or fall back; preserve stop provenance; version policy: correct dispatch ownership; dt-build 2.71.10, dt-pipeline 0.2.3, dt-writing-draft 0.3.10, dt-writing-edit 0.4.10.",

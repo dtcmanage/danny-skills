@@ -21,6 +21,8 @@ function Get-GateSteps {
     # One catalog owns execution and selection. Always-run steps are the cheap policy gate.
     # Slots are upper bounds. Admission and suite shards also account for live load.
     @(
+        @{ Name='bench-bank-freeze'; Skill='*'; Command='& ./scripts/model-router/bench/check-bank-freeze.ps1; exit $LASTEXITCODE' }
+        @{ Name='bench-bank-freeze-tests'; Skill='dt-build'; Consumers=@('dt-review','dt-image-gen','dt-writing-draft','dt-writing-edit'); Command='& $env:DANNY_SKILLS_TEST_PYTHON -m pytest -n ([Math]::Min(2,[int]$env:DT_TEST_WORKER_LIMIT)) scripts/model-router/tests/test_bank_freeze.py -q; exit $LASTEXITCODE'; Slots=2 }
         @{ Name='dt-job'; Skill='dt-build'; Command='& ./skills/dt-build/scripts/tests/test-dt-job.ps1'; Slots=6 }
         @{ Name='context-guard'; Skill='dt-build'; Command='& ./skills/dt-build/scripts/tests/test-context-guard.ps1' }
         @{ Name='build-regressions'; Skill='dt-build'; Command='& ./skills/dt-build/scripts/test-dt-build-regressions.ps1'; Slots=6 }

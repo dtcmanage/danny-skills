@@ -75,6 +75,8 @@
   "scripts/model-router/bench/grader-runner.py": {"consumers": ["dt-build", "dt-image-gen", "dt-review", "dt-writing-draft", "dt-writing-edit"], "summary_token": "model router"},
   "scripts/model-router/bench/requirements-grading.txt": {"consumers": ["dt-build", "dt-image-gen", "dt-review", "dt-writing-draft", "dt-writing-edit"], "summary_token": "model router"},
   "scripts/model-router/bench/review.py": {"consumers": ["dt-build", "dt-image-gen", "dt-review", "dt-writing-draft", "dt-writing-edit"], "summary_token": "model router"},
+  "scripts/model-router/bench/check-bank-freeze.ps1": {"consumers": [], "summary_token": "model router"},
+  "scripts/model-router/tests/test_bank_freeze.py": {"consumers": [], "summary_token": "model router"},
   "scripts/model-router/bench/run-bench.ps1": {"consumers": ["dt-build", "dt-image-gen", "dt-review", "dt-writing-draft", "dt-writing-edit"], "summary_token": "model router"},
   "scripts/model-router/bench/tasks/_grading.py": {"consumers": ["dt-build", "dt-image-gen", "dt-review", "dt-writing-draft", "dt-writing-edit"], "summary_token": "model router"},
   "scripts/model-router/bench/tasks/analysis-ddq-gaps/fixtures/input.json": {"consumers": ["dt-build", "dt-image-gen", "dt-review", "dt-writing-draft", "dt-writing-edit"], "summary_token": "model router"},

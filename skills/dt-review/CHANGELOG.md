@@ -1,5 +1,7 @@
 # dt-review changelog
 
+- 1.19.11 (2026-11-29): Freeze the model-router task bank during golden review; refuse changed paths before review writes or benchmarking.
+
 - 1.19.10 (2026-11-29): Shared bench validates configuration controls and distinguishes split judges from execution failures.
 
 - 1.19.9 (2026-11-29): Model router bench validates the accepted response after a stream retry and retains abandoned usage.

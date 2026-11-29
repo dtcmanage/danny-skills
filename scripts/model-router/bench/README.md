@@ -174,3 +174,38 @@ operator to re-authenticate. API-key auth remains rejected.
 Final `codex error: serverOverloaded` and stream-drop errors are structural.
 An outage halts cheaply at six and can be rerun; one such event after a success
 leaves that rep unknown without retry. Claude retry behavior is unchanged.
+
+## Freeze a bank during golden review
+
+`review.py` takes an explicit **bench** state folder (`<router-state>/bench`),
+and optional `--tasks` for the public candidate bank. Private inputs resolve beside
+the router state as usual. Freeze only with the expected **full** raw bank hash:
+
+```bash
+python scripts/model-router/bench/review.py --state <router-state>/bench --bank-freeze freeze --expected-hash <64-character-sha256> --reason "Preserve Danny's review"
+python scripts/model-router/bench/review.py --state <router-state>/bench --bank-freeze check
+python scripts/model-router/bench/review.py --state <router-state>/bench --bank-freeze unfreeze --confirm-unfreeze --reason "Deliberately revise bank"
+```
+
+`bank-freeze.json` schema 1 records `task_bank_sha256`, `files` (relative POSIX
+path to SHA256; private names have `private/` prefix), `reason`, and ISO `date`.
+The raw bank hash algorithm is unchanged. During incomplete review, changed or
+unreadable inputs refuse before updating approval, hash, or review artifacts.
+Corrupt markers also refuse; deliberate unfreeze can remove one for recovery.
+The freeze stops enforcing when the pinned hash has `approved: true` and every
+pinned task's choice is approved. The marker remains until explicit unfreeze.
+There is no automatic unfreeze. Without a marker, bank edits retain the existing
+behavior of resetting all choices to pending.
+
+Start the review with `python scripts/model-router/bench/review.py --state
+<router-state>/bench` and open the exact `http://127.0.0.1:<allocated-port>` printed
+by the running server. The default port is 0 (allocated by the OS). Inspect all
+55 tasks in the live bank; Approve/Needs change saves automatically, and all
+approved permits non-shadow benchmarking. Generated HTML is a disabled static
+preview and cannot save choices.
+
+The always-run `bench-bank-freeze` release gate checks **candidate checkout**
+public tasks against the marker in `Get-RouterStatePath` (honoring
+`DT_MODEL_ROUTER_STATE`); it performs no writes and succeeds on clones without a
+marker. Python bench execution still requires explicit state and never selects
+live state implicitly.

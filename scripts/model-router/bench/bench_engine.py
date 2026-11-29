@@ -25,7 +25,7 @@ import time
 from typing import Any, Callable
 from uuid import uuid4
 
-from review import Review, bank_hash, private_bank_path, task_folders
+from review import TASKS, Review, bank_hash, check_freeze, private_bank_path, task_folders
 from bench_ledger import append_ledger
 from codex_appserver import structural_signature, schema_comparison, classify_failure
 
@@ -702,6 +702,7 @@ def run_bench(*, spend_check: Callable[[], dict[str, Any]] | None = None,
               protocol_schema: dict[str, Any] | None = None,
               **arguments: Any) -> dict[str, Any]:
     """Host-injected weekly readings and a comparison-wide stop; no live calls here."""
+    check_freeze(arguments.get('tasks', TASKS), arguments['state_dir'] / 'bench')
     spend = ComparisonSpend(spend_check, arguments['config'])
     guard = DispatchGuard()
     result = None
@@ -814,6 +815,7 @@ def _run_bench(*, job: str, candidate: str, incumbent: str, trigger: str,
               guard: DispatchGuard | None = None,
               _tier: str | None = None) -> dict[str, Any]:
     guard = guard or DispatchGuard()
+    check_freeze(tasks, state_dir / 'bench')
     if _tier is None and job in {'coder', 'deep-thinker'}:
         entry = roster_entry
         if entry is None:
@@ -1417,6 +1419,7 @@ def main() -> None:
         return reply['value']
     arguments['state_dir'] = Path(arguments['state_dir'])
     arguments['tasks'] = Path(arguments['tasks'])
+    check_freeze(arguments['tasks'], arguments['state_dir'] / 'bench')
     timeout = arguments.pop('grader_timeout', 30)
     schema_command = arguments.pop('schema_command', None)
     protocol_schema = schema_comparison(schema_command) if schema_command else {'status': 'not_exercised'}

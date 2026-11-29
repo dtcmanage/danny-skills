@@ -1,5 +1,9 @@
 # dt-build — CHANGELOG
 
+## 2.71.13
+
+- Freeze the model-router task bank during golden review; refuse changed paths before review writes or benchmarking.
+
 ## 2.71.12
 
 - Detach Linux dispatch worker streams from the caller terminal; promptly stamp HUP, INT and TERM while preserving terminal intentional stops and ordinary-failure retry.

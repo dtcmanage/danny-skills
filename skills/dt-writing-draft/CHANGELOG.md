@@ -1,5 +1,7 @@
 # dt-writing-draft changelog
 
+- 0.3.13 (2026-11-29): Freeze the model-router task bank during golden review; refuse changed paths before review writes or benchmarking.
+
 - 0.3.12 (2026-11-29): Detach Linux dispatch worker streams from the caller terminal; promptly stamp HUP, INT and TERM while preserving terminal intentional stops and ordinary-failure retry.
 
 - 0.3.11 (2026-11-29): Shared bench accepts bounded effort reassertions and explains inconclusive comparisons.

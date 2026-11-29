@@ -13,6 +13,7 @@ import json
 import os
 from pathlib import Path
 import secrets
+import re
 import time
 from typing import Any
 from urllib.parse import parse_qs
@@ -77,6 +78,107 @@ def bank_hash(tasks: Path, private: Path | None = None) -> str:
         digest.update(len(name).to_bytes(8, "big") + name)
         digest.update(len(data).to_bytes(8, "big") + data)
     return digest.hexdigest()
+
+
+class FreezeRefusal(ValueError):
+    """A frozen bank must be restored or deliberately unfrozen before writing."""
+
+
+def bank_fingerprints(tasks: Path, private: Path) -> dict[str, str]:
+    """Strict enumeration of the raw hash inputs, including unreadable paths."""
+    try:
+        reject_reserved_folder(tasks)
+    except ValueError as error:
+        raise FreezeRefusal(f"Bank freeze: {error}") from error
+    result = {}
+    for root, prefix in ((tasks, ""), (private, "private/")):
+        def fail(error: OSError) -> None:
+            raise FreezeRefusal(f"Bank freeze: unreadable {prefix}{Path(error.filename).relative_to(root).as_posix()}") from error
+        if not root.exists():
+            continue
+        if not root.is_dir():
+            raise FreezeRefusal(f"Bank freeze: unreadable {prefix or root}")
+        for directory, folders, names in os.walk(root, onerror=fail):
+            folders[:] = [name for name in folders if name not in IGNORED]
+            for name in names:
+                if name in IGNORED:
+                    continue
+                path = Path(directory) / name
+                relative = prefix + path.relative_to(root).as_posix()
+                try:
+                    if not path.is_file():
+                        raise OSError("input is not a readable regular file")
+                    result[relative] = hashlib.sha256(path.read_bytes()).hexdigest()
+                except OSError as error:
+                    raise FreezeRefusal(f"Bank freeze: unreadable {relative}") from error
+    return dict(sorted(result.items()))
+
+
+def read_freeze(state: Path) -> dict[str, Any] | None:
+    path = state / "bank-freeze.json"
+    try:
+        value = json.loads(path.read_text(encoding="utf-8"))
+        valid_hash = lambda v: isinstance(v, str) and re.fullmatch(r"[0-9a-f]{64}", v) is not None
+        if (not isinstance(value, dict) or type(value.get("schema_version")) is not int
+                or value["schema_version"] != 1 or not valid_hash(value.get("task_bank_sha256"))
+                or not isinstance(value.get("files"), dict) or not value["files"]
+                or not all(isinstance(k, str) and k and not k.startswith("/")
+                           and "\\" not in k and all(p not in ("", ".", "..") for p in k.split("/"))
+                           and valid_hash(v) for k, v in value["files"].items())
+                or not isinstance(value.get("reason"), str) or not value["reason"].strip()
+                or not isinstance(value.get("date"), str)):
+            raise ValueError("invalid marker fields")
+        datetime.fromisoformat(value["date"])
+        return value
+    except FileNotFoundError:
+        if not path.is_symlink():
+            return None
+        raise FreezeRefusal(f"Bank freeze: corrupt marker {path}")
+    except (OSError, ValueError, UnicodeError) as error:
+        raise FreezeRefusal(f"Bank freeze: corrupt marker {path}: {error}") from error
+
+
+def check_freeze(tasks: Path, state: Path) -> None:
+    marker = read_freeze(state)
+    if marker is None:
+        return
+    # Validate every pinned task's choice. A stale aggregate approved flag cannot
+    # release the freeze, nor can an incomplete/empty choices object.
+    ids = {Path(name).parent.name for name in marker["files"]
+           if name.endswith("/task.json") and len(name.split("/")) == (3 if name.startswith("private/") else 2)}
+    try:
+        approval = json.loads((state / "golden-approval.json").read_text(encoding="utf-8"))
+        if (isinstance(approval, dict) and approval.get("approved") is True
+                and approval.get("task_bank_sha256") == marker["task_bank_sha256"]
+                and ids and isinstance(approval.get("tasks"), dict)
+                and set(approval["tasks"]) == ids
+                and all(choice == "approved" for choice in approval["tasks"].values())):
+            return
+    except (OSError, ValueError, UnicodeError):
+        pass
+    files = bank_fingerprints(tasks, private_bank_path(state.parent))
+    changed = sorted(name for name in marker["files"].keys() | files.keys()
+                     if marker["files"].get(name) != files.get(name))
+    if changed:
+        raise FreezeRefusal("Bank freeze: changed inputs: " + ", ".join(changed))
+    if bank_hash(tasks, private_bank_path(state.parent)) != marker["task_bank_sha256"]:
+        raise FreezeRefusal("Bank freeze: marker hash does not match pinned inputs")
+
+
+def freeze_bank(tasks: Path, state: Path, expected_hash: str, reason: str) -> None:
+    if read_freeze(state) is not None:
+        raise FreezeRefusal("Bank freeze: marker already exists; explicitly unfreeze first")
+    if not reason.strip():
+        raise FreezeRefusal("Bank freeze: reason is required")
+    files = bank_fingerprints(tasks, private_bank_path(state.parent))
+    digest = bank_hash(tasks, private_bank_path(state.parent))
+    if not files or digest != expected_hash:
+        raise FreezeRefusal(f"Bank freeze: expected full hash mismatch (current {digest})")
+    state.mkdir(parents=True, exist_ok=True)
+    with (state / "bank-freeze.json").open("x", encoding="utf-8") as stream:
+        json.dump(dict(schema_version=1, task_bank_sha256=digest, files=files,
+                       reason=reason, date=datetime.now(timezone.utc).isoformat()), stream, indent=2)
+        stream.write("\n")
 
 
 def task_folders(tasks: Path, private: Path | None = None) -> dict[str, tuple[Path, bool]]:
@@ -161,6 +263,7 @@ class Review:
         self.approval_path = self.state / "golden-approval.json"
         self.artifact_path = self.state / "review" / f"{date.today().isoformat()}-golden-review.html"
         self.token = secrets.token_urlsafe(32)
+        check_freeze(self.tasks, self.state)
         self.loaded = task_folders(self.tasks, self.private)
         self.ids = list(self.loaded)
         if not self.ids:
@@ -168,6 +271,7 @@ class Review:
         self.refresh()
 
     def save(self, value: dict[str, Any]) -> None:
+        check_freeze(self.tasks, self.state)
         self.state.mkdir(parents=True, exist_ok=True)
         temporary = self.approval_path.with_suffix(".tmp")
         temporary.write_text(json.dumps(value, indent=2) + "\n", encoding="utf-8")
@@ -180,6 +284,7 @@ class Review:
         replace_with_retry(temporary_hash, hash_path)
 
     def refresh(self) -> dict[str, Any]:
+        check_freeze(self.tasks, self.state)
         self.loaded = task_folders(self.tasks, self.private)
         self.ids = list(self.loaded)
         if not self.ids:
@@ -228,7 +333,7 @@ class Review:
         self.artifact_path.write_text(self.render(value), encoding="utf-8")
         return True
 
-    def render(self, value: dict[str, Any]) -> str:
+    def render(self, value: dict[str, Any], url: str | None = None) -> str:
         sections = []
         for task_id in self.ids:
             task, is_private = self.loaded[task_id]
@@ -243,11 +348,11 @@ class Review:
             for path in paths:
                 parts.append(f'<details open><summary>{escape(path.relative_to(task).as_posix())}</summary>'
                              f'<pre>{escape(path.read_text(encoding="utf-8", errors="replace"))}</pre></details>')
-            parts.append('<form method="post" action="/choice">')
+            parts.append('<form method="post" action="/choice"><fieldset' + ('>' if url else ' disabled>'))
             for name, content in {"csrf": self.token, "bank_hash": value["task_bank_sha256"], "task_id": task_id}.items():
                 parts.append(f'<input type="hidden" name="{name}" value="{escape(content, quote=True)}">')
             parts.append('<button name="choice" value="approved">Approve</button> '
-                         '<button name="choice" value="needs-change">Needs change</button></form></section>')
+                         '<button name="choice" value="needs-change">Needs change</button></fieldset></form></section>')
             sections.append("".join(parts))
         status = "Approved" if value["approved"] else "Pending golden review — shadow mode"
         return ('<!doctype html><html lang="en"><meta charset="utf-8">'
@@ -261,7 +366,14 @@ class Review:
                 '.flow .approved{fill:#e8f5e9;stroke:#216e39}.flow .changed{fill:#fff3e0;stroke:#8a4b08}'
                 '.flow .edge{fill:none;stroke:#334155;stroke-width:2;marker-end:url(#arrow)}'
                 '@media(max-width:600px){.flow{font-size:14px}.flow text{font-size:14px}}'
-                '</style><h1>Internal bench golden review</h1>'
+                '</style>'
+                + (f'<p>Open through the running loopback URL <a href="{escape(url)}">{escape(url)}</a>, '
+                   f'inspect all {len(self.ids)} tasks, and select Approve or Needs change; choices save automatically. '
+                   'All tasks approved permits non-shadow benchmarking.</p>' if url else
+                   f'<p>Static preview: this file cannot save choices. Open through the running loopback review server, '
+                   f'inspect all {len(self.ids)} tasks, and select Approve or Needs change; choices save automatically there. '
+                   'All tasks approved permits non-shadow benchmarking.</p>') +
+                '<h1>Internal bench golden review</h1>'
                 f'<p id="status">{status}</p><p>Dimension framework: provisional</p>'
                 + (f'<p>{escape(value["private_bank_warning"])}</p>' if value.get("private_bank_warning") else '') +
                 f'<p>Bank SHA256: <code>{value["task_bank_sha256"]}</code></p>'
@@ -317,7 +429,10 @@ def create_server(tasks: Path, state: Path, port: int = 0) -> HTTPServer:
             elif self.path != "/":
                 self.respond(404, "Not found")
             else:
-                self.respond(200, review.render(review.refresh()))
+                try:
+                    self.respond(200, review.render(review.refresh(), f"http://127.0.0.1:{self.server.server_port}/"))
+                except FreezeRefusal as error:
+                    self.respond(409, escape(str(error)))
 
         def do_POST(self) -> None:
             origin = f"http://127.0.0.1:{self.server.server_port}"
@@ -341,6 +456,9 @@ def create_server(tasks: Path, state: Path, port: int = 0) -> HTTPServer:
                 if not review.choose(fields["task_id"][0], fields["choice"][0], fields["bank_hash"][0]):
                     self.respond(409, "Bank changed; reload the review before choosing")
                     return
+            except FreezeRefusal as error:
+                self.respond(409, escape(str(error)))
+                return
             except (ValueError, UnicodeError):
                 self.respond(400, "Invalid choice request")
                 return
@@ -357,7 +475,28 @@ def main() -> int:
     parser.add_argument("--state", type=Path, required=True, help="bench state folder (explicit; no live default)")
     parser.add_argument("--port", type=int, default=0)
     parser.add_argument("--generate-only", action="store_true")
+    parser.add_argument("--bank-freeze", choices=("freeze", "check", "unfreeze"))
+    parser.add_argument("--expected-hash")
+    parser.add_argument("--reason")
+    parser.add_argument("--confirm-unfreeze", action="store_true")
     args = parser.parse_args()
+    if args.bank_freeze:
+        try:
+            if args.bank_freeze == "freeze":
+                if not args.expected_hash or not args.reason:
+                    parser.error("freeze requires --expected-hash and --reason")
+                freeze_bank(args.tasks, args.state, args.expected_hash, args.reason)
+            elif args.bank_freeze == "check":
+                check_freeze(args.tasks, args.state)
+            else:
+                if not args.confirm_unfreeze or not args.reason or not args.reason.strip():
+                    parser.error("unfreeze requires --confirm-unfreeze and --reason")
+                # Deliberate recovery also works for a corrupt marker.
+                (args.state / "bank-freeze.json").unlink()
+                print(f"Bank explicitly unfrozen: {args.reason}")
+        except (FreezeRefusal, OSError) as error:
+            parser.exit(1, f"{error}\n")
+        return 0
     if args.generate_only:
         print(Review(args.tasks, args.state).artifact_path)
         return 0

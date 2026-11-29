@@ -1,5 +1,7 @@
 # dt-image-gen changelog
 
+- 0.4.11 (2026-11-29): Freeze the model-router task bank during golden review; refuse changed paths before review writes or benchmarking.
+
 - 0.4.10 (2026-11-29): Shared model router bench validates effort controls and preserves cause-specific alert dedupe.
 
 - 0.4.9 (2026-11-29): Shared model router bench handles retried streams without weakening final evidence checks.
