@@ -122,7 +122,7 @@ A "runnable artifact" is anything the shared extractor `<danny-skills>/scripts/e
 
 `VERIFICATION_NAMES_NO_RUNNABLE` needs at least one of either on the combined surface. `VERIFICATION_NO_EXECUTABLE_COMMAND` additionally needs a **command** in a matching `procedure` cell, because that is the only text the gate executes. Artifacts stay useful as supplemental evidence: the gate checks every named path is present in the working tree. The gate runs each procedure command verbatim with `pwsh -EncodedCommand` from the working-tree root (`pytest ...` is run as `python -m pytest ...`), so single- or double-quoted paths with spaces survive as written; commands that need another directory name it in their arguments rather than through a `cd` preamble.
 
-The shared extractor is the source-of-truth definition. dt-build's gate consumes the inline copy; dt-roadmap's validator and producer dot-source the shared helper through `scripts/command-intake.ps1`, which adds the wrapper checks without a second runner list. Both extractor copies must remain byte-identical.
+The shared extractor is the source-of-truth definition. dt-build's gate consumes the inline copy; dt-roadmap's validator and producer dot-source the shared helper through `<skill>/scripts/command-intake.ps1`, which adds the wrapper checks without a second runner list. Both extractor copies must remain byte-identical.
 
 ## Compatibility policy
 
