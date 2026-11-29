@@ -57,20 +57,15 @@ try {
         $a=New-FakeCliWrapperArguments 'ledger-reader'
         Invoke-FakeCliWrapper 'codex' $a
         $r=Read-Evidence $a.OutputPath
-        if ($IsWindows) {
-            Check ($r.execution_result -eq 'success' -and @(Get-RouterPendingOutcomes $env:DT_MODEL_ROUTER_STATE).Count -eq 1) 'ledger reader: ledger sharing violation preserves execution and pending pointer'
-        } else {
-            # Linux and macOS replace a file another process is reading, so the row lands directly.
-            Check ($r.execution_result -eq 'success' -and @(Get-RouterPendingOutcomes $env:DT_MODEL_ROUTER_STATE).Count -eq 0 -and (Read-RouterOutcomeLedger $ledger).records.Count -eq 1) 'ledger reader: an open reader does not block the ledger replace off Windows'
-        }
+        Check ($r.execution_result -eq 'success' -and @(Get-RouterPendingOutcomes $env:DT_MODEL_ROUTER_STATE).Count -eq 0 -and (Read-RouterOutcomeLedger $ledger).records.Count -eq 1) 'ledger reader: a shared reader permits appending on every host'
     } finally {
         [IO.File]::WriteAllText(($signal+'.release'),'release')
         $env:M04_FAKE_READER_SIGNAL=''
         if (-not $reader.WaitForExit(10000)) { $reader.Kill(); throw 'ledger reader: reader failed to stop' }
     }
-    # The next dispatch upsert, without a full update, also drains pending paths.
+    # A later dispatch appends its own snapshots without rewriting earlier rows.
     $a=New-FakeCliWrapperArguments 'ledger-reader-next'; Invoke-FakeCliWrapper 'claude' $a
-    Check (@(Get-RouterPendingOutcomes $env:DT_MODEL_ROUTER_STATE).Count -eq 0 -and (Read-RouterOutcomeLedger $ledger).records.Count -eq 2) 'ledger reader: next upsert drains pending paths'
+    Check (@(Get-RouterPendingOutcomes $env:DT_MODEL_ROUTER_STATE).Count -eq 0 -and (Read-RouterOutcomeLedger $ledger).records.Count -eq 2) 'ledger reader: next append retains both dispatch identities'
     # Failed preflights retain HEAD canary behavior and complete schema.
     foreach($lane in 'claude','codex') {
         Reset-SourceRootState "preflight-canary-$lane"
@@ -117,6 +112,7 @@ try {
             [IO.File]::WriteAllText($bad,$badBytes)
             if ($damage -eq 'malformed') { $u=Update-RouterOutcomes -SourcesPath $sources; Check ($u.unresolved_count -eq 1) "outcome recovery: $lane update reports unresolved count" }
             foreach ($n in 1..3) { $next=Invoke-LaneDispatch $lane "$lane-$damage-next$n" }
+            $u=Update-RouterOutcomes -SourcesPath $sources
             $rows=(Read-RouterOutcomeLedger $ledger).records
             Check ($rows.Count -eq 4 -and @(Get-RouterPendingOutcomes $env:DT_MODEL_ROUTER_STATE).Count -eq 0) "outcome recovery: $lane $damage repeated dispatches all indexed"
             Check ($rows['dispatch:'+$r.dispatch_id].evidence_source -eq 'snapshot' -and $rows['dispatch:'+$r.dispatch_id].finished_utc) "outcome recovery: $lane $damage snapshot source visible"
@@ -148,6 +144,7 @@ try {
                     Set-RouterDispatchAcceptance -ProvenancePath $target -DispatchId $r.dispatch_id -Accepted $true
                     Check ((Read-RouterDispatchEvidence $target).independent_acceptance -eq $true) "outcome recovery: $lane sidecar remains independently acceptable"
                     $null=Invoke-LaneDispatch $lane ($name+'-next')
+                    $u=Update-RouterOutcomes -SourcesPath $sources
                     $rows=(Read-RouterOutcomeLedger $ledger).records
                     Check ($rows['dispatch:'+$r.dispatch_id].finished_utc -and $rows['dispatch:'+$r.dispatch_id].independent_acceptance -and @(Get-RouterPendingOutcomes $env:DT_MODEL_ROUTER_STATE).Count -eq 0) "outcome recovery: $lane later drain indexes retained finished record"
                 }
@@ -185,7 +182,8 @@ try {
     # Remove the queued terminal snapshot so it cannot mask a regressing sync.
     Get-RouterPendingOutcomes $env:DT_MODEL_ROUTER_STATE | Remove-Item -Force
     Sync-RouterDispatchOutcome -ProvenancePath $target
-    Check ((Read-RouterOutcomeLedger $ledger).records['dispatch:'+$r.dispatch_id].finished_utc -eq $row.finished_utc) 'outcome recovery: sync never regresses a finished ledger row'
+    $u=Update-RouterOutcomes -SourcesPath $sources
+    Check ((Read-RouterOutcomeLedger $ledger).records['dispatch:'+$r.dispatch_id].finished_utc -eq $row.finished_utc) 'outcome recovery: update replay never regresses a finished ledger row'
     # Real canary and dispatch-event rows take the same snapshot queue after a
     # busy lock. Inject the terminal lock failure rather than waiting 30 s twice.
     $originalAdd=(Get-Item Function:Add-RouterOutcome).ScriptBlock
@@ -198,8 +196,10 @@ try {
         Check (-not $addThrew -and @(Get-RouterPendingOutcomes $env:DT_MODEL_ROUTER_STATE).Count -eq 2) 'outcome recovery: best effort canary and event retain pending snapshots'
     } finally { Set-Item Function:Add-RouterOutcome $originalAdd }
     $null=Invoke-LaneDispatch 'codex' 'drain-events'
+    Check (@(Get-RouterPendingOutcomes $env:DT_MODEL_ROUTER_STATE).Count -eq 2) 'outcome recovery: dispatch append leaves pending canary and event snapshots queued'
+    $u=Update-RouterOutcomes -SourcesPath $sources
     $rows=(Read-RouterOutcomeLedger $ledger).records
-    Check ($rows.Contains('snapshot-canary') -and $rows.Contains('snapshot-dispatch-event') -and $rows['snapshot-canary'].evidence_source -eq 'snapshot') 'outcome recovery: next upsert drains canary and event snapshots'
+    Check ($rows.Contains('snapshot-canary') -and $rows.Contains('snapshot-dispatch-event') -and $rows['snapshot-canary'].evidence_source -eq 'snapshot') 'outcome recovery: update drains canary and event snapshots'
 
     if (-not $RecoveryOnly) {
         # Exercise the actual ordered-dictionary event and shared canary producer
@@ -237,8 +237,9 @@ $script:RouterDiagnosisHttp={
                 Check ($pending.Count -eq 2 -and @($snapshots | Where-Object source -eq 'canary').Count -eq 1 -and @($snapshots | Where-Object source -eq 'dispatch-event').Count -eq 1) "outcome recovery: $lane real canary and ordered event survive busy lock"
                 $env:M04_FAKE_MODE=''
                 $null=Invoke-LaneDispatch $lane "$lane-event-drain"
+                $u=Update-RouterOutcomes -SourcesPath $sources
                 $rows=(Read-RouterOutcomeLedger $ledger).records
-                Check ($rows.Count -eq 3 -and @(Get-RouterPendingOutcomes $env:DT_MODEL_ROUTER_STATE).Count -eq 0) "outcome recovery: $lane real event and canary drain on next upsert"
+                Check ($rows.Count -eq 3 -and @(Get-RouterPendingOutcomes $env:DT_MODEL_ROUTER_STATE).Count -eq 0) "outcome recovery: $lane real event and canary drain on update"
             }
         } finally { $env:DT_BUILD_DISPATCH_SEAMS=$savedSeam; $env:M04_FAKE_MODE='' }
     }

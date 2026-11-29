@@ -28,10 +28,21 @@ def score_counts(rows: Iterable[dict[str, Any]]) -> dict[str, Any]:
 
 
 def read_rows(path: Path) -> Iterable[tuple[int, dict[str, Any]]]:
+    rows: list[tuple[int, dict[str, Any]]] = []
+    positions: dict[str, int] = {}
     with path.open(encoding='utf-8-sig') as stream:
         for number, line in enumerate(stream, 1):
             if line.strip():
-                yield number, json.loads(line)
+                row = json.loads(line)
+                key = row.get('key')
+                if key and key in positions:
+                    rows[positions[key]] = (number, row)
+                else:
+                    if key:
+                        positions[key] = len(rows)
+                    rows.append((number, row))
+    # Report the physical line of the winning snapshot, not its first position.
+    yield from rows
 
 
 def main() -> None:

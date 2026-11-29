@@ -184,7 +184,7 @@ try { [IO.File]::WriteAllText($Signal,'held'); Start-Sleep -Milliseconds 14000 }
                 $sideHash=(Get-FileHash ($provenance+'.finished.json')).Hash
                 $rows=(Read-RouterOutcomeLedger (Join-Path $env:DT_MODEL_ROUTER_STATE 'outcomes.jsonl')).records
                 $row=$rows['dispatch:'+$r.dispatch_id]
-                Check ($null -ne $row.independent_acceptance -and $row.independent_acceptance -eq $verdict -and $row.pass -eq $verdict -and @(Get-RouterPendingOutcomes $env:DT_MODEL_ROUTER_STATE).Count -eq 0 -and (Get-FileHash ($provenance+'.finished.json')).Hash -ceq $sideHash) "evidence sidecar: $lane $verdict ledger retains verdict and pending drains without byte loss"
+                Check ($null -ne $row.independent_acceptance -and $row.independent_acceptance -eq $verdict -and $row.pass -eq $verdict -and @(Get-RouterPendingOutcomes $env:DT_MODEL_ROUTER_STATE).Count -eq 1 -and (Get-FileHash ($provenance+'.finished.json')).Hash -ceq $sideHash) "evidence sidecar: $lane $verdict append retains verdict and leaves pending for update without byte loss"
             } else {
                 # Linux and macOS replace a file another process is reading: the verdict lands in main, no sidecar.
                 $read=Read-RouterDispatchEvidence $provenance

@@ -253,7 +253,7 @@ if ($args -contains 'exec') {
     Check ($r.actual_model -eq 'claude-opus-5-5' -and $r.override_reason -eq 'fixture') 'known non-frontier alias normalizes'
     $o=$base.Clone(); $o.Lane='claude'; $o.EscalateFrom='sonnet'; $r=Invoke-RouterDispatch $o $real
     Check ($r.escalated_from -eq 'sonnet') 'escalation preserves caller evidence'
-    $rows=@(Get-Content $ledger | ForEach-Object { $_ | ConvertFrom-Json -DateKind String })
+    $rows=@((Read-RouterOutcomeLedger $ledger).records.Values)
     $row=@($rows | Where-Object { (Get-DispatchValue $_ 'dispatch_id') -eq $r.dispatch_id })[0]
     Check ($row.escalated -and $row.workstation -eq 'Fixture') 'escalated and known workstation reach ledger'
     $unknownRepo=Join-Path $temp 'unknown-repo';[void][IO.Directory]::CreateDirectory($unknownRepo)
@@ -285,7 +285,7 @@ if ($args -contains 'exec') {
     $roster | ConvertTo-Json -Depth 30 | Set-Content (Join-Path $env:DT_MODEL_ROUTER_STATE 'roster.json')
     $env:M04_FAKE_MODE='incident'; $o=$base.Clone(); $r=Invoke-RouterDispatch $o $real
     Check ($r.requested_model -eq 'gpt-6.1-sol' -and $r.actual_model -like 'claude-*' -and $r.fallback_reason -eq 'environment') 'real wrapper Codex-to-Claude fallback'
-    $rows=@(Get-Content $ledger | ForEach-Object { $_ | ConvertFrom-Json -DateKind String })
+    $rows=@((Read-RouterOutcomeLedger $ledger).records.Values)
     $recent=@($rows | Where-Object { (Get-DispatchValue $_ 'started_utc') -eq $r.started_utc })
     Check ($recent.Count -eq 1 -and $recent[0].dispatch_id -eq $r.dispatch_id) 'fallback is one logical dispatch'
     $env:M04_FAKE_MODE=''; Remove-Item (Join-Path $env:DT_MODEL_ROUTER_STATE 'vendor-blocks.json') -ErrorAction SilentlyContinue
@@ -319,7 +319,7 @@ if ($args -contains 'exec') {
     # acceptance file can still contain its earlier PASS. That negative is final.
     Set-RouterDispatchAcceptance -ProvenancePath $acceptance.provenance_path -DispatchId $second.dispatch_id -Accepted $false
     $null=Update-RouterOutcomes -SourcesPath $sources
-    $rows=@(Get-Content $ledger | ForEach-Object { $_ | ConvertFrom-Json -DateKind String })
+    $rows=@((Read-RouterOutcomeLedger $ledger).records.Values)
     Check (-not @($rows | Where-Object { (Get-DispatchValue $_ 'dispatch_id') -eq $second.dispatch_id })[0].independent_acceptance -and -not (Get-Content $acceptance.provenance_path -Raw | ConvertFrom-Json).independent_acceptance) 'earlier immutable PASS never overrides later provenance downgrade'
     $legacy=[ordered]@{};foreach($key in $acceptance.Keys) { if($key -notin @('dispatch_id','provenance_path')) { $legacy[$key]=$acceptance[$key] } }; $legacy | ConvertTo-Json -Compress -Depth 20 | Set-Content $acceptPath
     $null=Update-RouterOutcomes -SourcesPath $sources
@@ -329,7 +329,7 @@ if ($args -contains 'exec') {
     $downgradeRun=Join-Path $repo '.dt-build/downgrade-run'; [void][IO.Directory]::CreateDirectory($downgradeRun)
     Copy-Item $acceptPath (Join-Path $downgradeRun 'acceptance-rows.jsonl')
     $null=Update-RouterOutcomes -SourcesPath $sources
-    $rows=@(Get-Content $ledger | ForEach-Object { $_ | ConvertFrom-Json -DateKind String })
+    $rows=@((Read-RouterOutcomeLedger $ledger).records.Values)
     Check (-not @($rows | Where-Object { (Get-DispatchValue $_ 'dispatch_id') -eq $second.dispatch_id })[0].independent_acceptance) 'downgraded PASS does not become accepted'
     Check ([IO.File]::ReadAllText($ledger).StartsWith($bench)) 'keyless bench bytes and order survive full rewrite'
     $legacyRun=Join-Path $repo '.dt-build/legacy-run'; [void][IO.Directory]::CreateDirectory($legacyRun)

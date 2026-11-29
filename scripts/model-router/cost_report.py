@@ -188,6 +188,21 @@ def load_jsonl(path: Path) -> list[dict]:
     return rows
 
 
+def load_outcomes(path: Path) -> list[dict]:
+    """Last snapshot per key, at its first position; retain unkeyed rows."""
+    rows: list[dict] = []
+    positions: dict[str, int] = {}
+    for row in load_jsonl(path):
+        key = row.get("key")
+        if key and key in positions:
+            rows[positions[key]] = row
+        else:
+            if key:
+                positions[key] = len(rows)
+            rows.append(row)
+    return rows
+
+
 def summarize_routing(rows: list[dict]) -> dict:
     stations: dict[str, dict] = {}
     distribution: dict[tuple[str, str], int] = {}
@@ -701,7 +716,7 @@ def load_quota_reset_context(state_dir: Path, now: datetime | None = None) -> st
 def difficulty_dispatches(state_dir: Path) -> list[dict]:
     """Read wrapper provenance indexed by the existing outcome collector."""
     dispatches, seen = [], set()
-    for row in load_jsonl(state_dir / 'outcomes.jsonl'):
+    for row in load_outcomes(state_dir / 'outcomes.jsonl'):
         path = row.get('provenance_path')
         if not isinstance(path, str) or path in seen:
             continue
@@ -1396,7 +1411,7 @@ def compute_needs_you_lines(state_dir: Path, repo_root: Path = REPO_ROOT) -> lis
                 and len(set(pair.values())) == 2
                 and isinstance(judge_effort, str) and judge_effort in {'low', 'medium', 'high'}):
             judges = set(pair.values())
-            disagreements = [r for r in load_jsonl(state_dir / 'outcomes.jsonl')
+            disagreements = [r for r in load_outcomes(state_dir / 'outcomes.jsonl')
                              if r.get('source') == 'bench' and r.get('disagreement')
                              and r.get('task_bank_sha256') == digest and set(r.get('judge_models', [])) == judges
                              and r.get('judge_effort') == judge_effort]
@@ -1598,7 +1613,7 @@ def main() -> None:
     routing_rows = [row for row in load_jsonl(usage_path) if row.get("kind") == "routing"]
     dispatches = difficulty_dispatches(state_dir)
     reports = build_weekly_reports(usage_rows, rate_rows, prices, routing_rows=routing_rows, dispatch_rows=dispatches,
-                                   outcome_rows=load_jsonl(state_dir / "outcomes.jsonl"))
+                                   outcome_rows=load_outcomes(state_dir / "outcomes.jsonl"))
     claude_usage = load_claude_usage(state_dir, refresh_failed="claude" in args.refresh_failed)
     codex_usage = load_codex_usage(state_dir, refresh_failed="codex" in args.refresh_failed)
     quota_reset_context = load_quota_reset_context(state_dir)

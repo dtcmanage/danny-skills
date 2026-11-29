@@ -442,6 +442,7 @@ function Write-RouterOutcomeLedger {
     $seen = @{}
     foreach ($line in $Ledger.raw) {
         if (-not $line.key) { [void]$text.Append($line.text); continue }
+        if ($seen.ContainsKey($line.key)) { continue }
         if (-not $Records.Contains($line.key)) { continue }
         $snapshot = $Records[$line.key] | ConvertTo-Json -Depth 40 -Compress
         if ($snapshot -ceq $line.snapshot) { [void]$text.Append($line.text) }
@@ -556,19 +557,13 @@ function Sync-RouterDispatchOutcome {
     $state = Get-RouterStatePath
     try {
         $state = Get-RouterStateDir
-        Use-RouterOutcomeMutex -StateDir $state -TimeoutMs 5000 -Action {
-            $pending = @(Get-RouterPendingOutcomes -StateDir $state)
+        $item = Read-RouterDispatchEvidence -Path $ProvenancePath
+        if (Get-DispatchValue $item 'preflight') { return }
+        $row = ConvertTo-DispatchOutcome $item ([IO.Path]::GetFullPath($ProvenancePath))
+        $line = (ConvertTo-Json -InputObject $row -Compress -Depth 20) + "`n"
+        Use-RouterOutcomeMutex -StateDir $state -Action {
             $path = Join-Path $state 'outcomes.jsonl'
-            $ledger = Read-RouterOutcomeLedger $path
-            $rows = $ledger.records
-            $drained = @(Import-RouterPendingOutcomes -StateDir $state -Pending $pending -Rows $rows)
-            $item = Read-RouterDispatchEvidence -Path $ProvenancePath
-            if (-not (Get-DispatchValue $item 'preflight')) {
-                $row = ConvertTo-DispatchOutcome $item ([IO.Path]::GetFullPath($ProvenancePath))
-                Merge-RouterDispatchOutcome -Rows $rows -Row $row
-            }
-            Write-RouterOutcomeLedger $path $ledger $rows
-            foreach ($pointer in $drained) { Remove-Item -LiteralPath $pointer.FullName -Force -ErrorAction SilentlyContinue }
+            [IO.File]::AppendAllText($path, $line, [Text.UTF8Encoding]::new($false))
         }
     } catch {
         $failure = $_.Exception.Message

@@ -82,7 +82,14 @@ function Update-RouterOutcomesLocked {
     $rosterRead = Read-RouterRoster
     $outcomePath = Join-Path $state 'outcomes.jsonl'
     $ledger = Read-RouterOutcomeLedger $outcomePath
-    $records = $ledger.records
+    # Replay append-only dispatch snapshots with the same terminal/acceptance
+    # protections formerly applied by Sync under the dispatch-time lock.
+    $records = [ordered]@{}
+    foreach ($line in $ledger.raw) {
+        if (-not $line.key) { continue }
+        if (Get-DispatchValue $line.row 'dispatch_id') { Merge-RouterDispatchOutcome -Rows $records -Row $line.row }
+        else { $records[$line.key] = $line.row }
+    }
     $before = @{}
     foreach ($key in $records.Keys) { $before[$key] = $records[$key] | ConvertTo-Json -Depth 40 -Compress }
     # Archives are the retained identity index: do not resurrect aged provenance.
