@@ -1,5 +1,9 @@
 # dt-roadmap Changelog
 
+## 1.5.6
+
+- Correct the skill-root command-intake documentation anchor and clarify that unmarked wrapper prose is not extracted; preserve wrapper validation and fixtures.
+
 ## 1.5.5
 
 - Reject unsupported verification wrappers at production and intake; require executable procedure commands and prove quoted paths with disposable fixtures.

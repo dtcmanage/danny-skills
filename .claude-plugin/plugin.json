@@ -1,6 +1,6 @@
 {
   "name": "danny-skills",
-  "version": "1.4.14",
+  "version": "1.4.15",
   "description": "Personal skill pack. Pipeline: dt-plan -> dt-visualize-plan -> optional dt-prototype -> dt-review -> dt-roadmap -> dt-build, with dt-visualize-design rendering finalized designs. Authoring: dt-tune (approval-gated SKILL.md amendments). Session hygiene: dt-session-audit (autonomous end-of-session capture across CLAUDE.md / MEMORY.md / CONTEXT.md / glossary.md), dt-memory-hygiene (periodic bloat cleanup), dt-handoff (single-use session continuity). Writing: dt-writing-draft and dt-writing-edit (sourced drafting and editing for letters, papers, copy). Visual: dt-image-gen (raster image generation via Codex's built-in gpt-image-2 engine, no API key). Git: start-work (tier-classified branch/worktree setup), git-sync-features, git-merge-feature (trunk-based feature workflow shared with Codex).",
   "author": {
     "name": "Danny Thai",
@@ -26,6 +26,7 @@
   ],
   "metadata": {
     "changelog": [
+      "1.4.15 dt-roadmap 1.5.6: correct command-intake documentation anchor and stale extractor comments; retain unsupported-wrapper checks and executable-procedure requirements.",
       "1.4.14 dt-roadmap 1.5.5: reject unsupported verification wrappers and require executable procedure commands; ship gate registers disposable command-intake fixtures.",
       "1.4.13 dt-build 2.71.5: model router read-extract bootstrap-relative 750k input budget, preserved partial evidence and narrow-scope recovery.",
       "1.4.12 dt-build 2.71.4: repair acceptance ledger diagnostic transport and refuse unknown dispatch PASS; model router regression coverage; ship gate selects dispatch suites for dt-build and shared consumers.",

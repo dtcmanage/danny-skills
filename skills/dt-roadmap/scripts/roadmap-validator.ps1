@@ -367,9 +367,9 @@ foreach ($m in $milestones) {
 
     # VERIFICATION_UNSUPPORTED_COMMAND_WRAPPER: dt-build runs only commands the
     # shared extractor returns. A tool wrapper (`Bash(...)`), shell preamble
-    # (`cd x && pytest`) or env/sudo/prompt prefix is skipped there, or worse,
-    # only an inner command is lifted and run from a different directory. Fail
-    # it here even when a supported sibling command or artifact masks it.
+    # (`cd x && pytest`) or env/sudo/prompt prefix is not executed as written;
+    # unmarked prose extraction is disabled. Fail it here even when a supported
+    # sibling command or artifact masks it.
     $surfaces = @([pscustomobject]@{ where = 'acceptance-checks'; text = $acceptanceText })
     foreach ($row in @($manifest | Where-Object { ([string]$_.'milestone-id').Trim() -eq $mid.Trim() })) {
         $surfaces += [pscustomobject]@{ where = ("procedure of '{0}'" -f [string]$row.'check-id'); text = [string]$row.procedure }

@@ -96,9 +96,9 @@ function Get-UnsupportedCommandWrappers {
         $candidate = $m.Groups[1].Value.Trim()
         if ((Test-IsUnsupportedWrapperCandidate $candidate) -and -not $found.Contains($candidate)) { $found.Add($candidate) | Out-Null }
     }
-    # Unbackticked text: the extractor's inline pass can lift an inner
-    # `pytest ...` out of `Bash(cd x && pytest ...)`, so the wrapper must fail here
-    # rather than run a different command from a different directory.
+    # Unbackticked wrappers are not executable: unmarked prose extraction is
+    # disabled. Report the unsupported form explicitly even when a supported
+    # sibling command or artifact would otherwise satisfy the runnable check.
     $inline = [regex]::Replace($Text, '`[^`]*`', ' ')
     $patterns = @(
         '(?i)\b(?:bash|sh|zsh|shell|pwsh|powershell|cmd|terminal)\([^)]*\)?',
