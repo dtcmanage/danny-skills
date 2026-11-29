@@ -3,7 +3,7 @@
 # Tiers:
 #   light  - stay on main, no branch (ship directly).
 #   medium - create/checkout feat/<name> in the primary tree.
-#   heavy  - create a worktree at ..\<repo>-<name> on feat/<name>; primary tree stays on main.
+#   heavy  - create a worktree at ..\<repo>-<name> on feat/<name>; leave the primary tree untouched.
 #
 # The agent + Danny decide the tier and name; this script does only the deterministic git setup.
 # It never pushes and never merges.
@@ -58,24 +58,41 @@ if ($Tier -ne 'light') {
     if ($generic -contains $Name) { Fail "Name '$Name' is too generic. Use an intent-describing slug like 'trade-log-csv-export'." }
     $branch = "$Prefix/$Name"
 
-    # Require a clean tree before switching to main and branching.
+}
+
+if ($Tier -eq 'medium') {
+    # Only medium switches branches in a tree that must first be clean.
     $dirty = Invoke-Git -GitArgs @('-C', $RepoRoot, 'status', '--porcelain')
     if (-not [string]::IsNullOrWhiteSpace($dirty.Output)) {
         Fail "Working tree has uncommitted changes. Commit or stash before starting new feature work."
     }
 }
 
-# Refresh main
-$co = Invoke-Git -GitArgs @('-C', $RepoRoot, 'checkout', 'main')
-if ($co.ExitCode -ne 0) { Fail "Could not checkout main: $($co.Output)" }
-
 $pulled = $false
-if (-not $SkipPull) {
+$worktreeBase = 'main'
+if ($Tier -eq 'heavy') {
+    # Fetch refs only: the primary may belong to another session, on any branch
+    # with staged, unstaged or untracked work. Never checkout or pull there.
     $hasOrigin = Invoke-Git -GitArgs @('-C', $RepoRoot, 'remote', 'get-url', 'origin')
     if ($hasOrigin.ExitCode -eq 0) {
-        $pull = Invoke-Git -GitArgs @('-C', $RepoRoot, 'pull', 'origin', 'main')
-        if ($pull.ExitCode -ne 0) { Fail "git pull origin main failed: $($pull.Output)" }
-        $pulled = $true
+        if (-not $SkipPull) {
+            $fetch = Invoke-Git -GitArgs @('-C', $RepoRoot, 'fetch', 'origin', 'main')
+            if ($fetch.ExitCode -ne 0) { Fail "git fetch origin main failed: $($fetch.Output)" }
+        }
+        $worktreeBase = 'origin/main'
+    }
+}
+else {
+    # Light and medium intentionally operate in the primary tree.
+    $co = Invoke-Git -GitArgs @('-C', $RepoRoot, 'checkout', 'main')
+    if ($co.ExitCode -ne 0) { Fail "Could not checkout main: $($co.Output)" }
+    if (-not $SkipPull) {
+        $hasOrigin = Invoke-Git -GitArgs @('-C', $RepoRoot, 'remote', 'get-url', 'origin')
+        if ($hasOrigin.ExitCode -eq 0) {
+            $pull = Invoke-Git -GitArgs @('-C', $RepoRoot, 'pull', 'origin', 'main')
+            if ($pull.ExitCode -ne 0) { Fail "git pull origin main failed: $($pull.Output)" }
+            $pulled = $true
+        }
     }
 }
 
@@ -114,7 +131,7 @@ switch ($Tier) {
             $wt = Invoke-Git -GitArgs @('-C', $RepoRoot, 'worktree', 'add', $wtPath, $branch)
         }
         else {
-            $wt = Invoke-Git -GitArgs @('-C', $RepoRoot, 'worktree', 'add', $wtPath, '-b', $branch)
+            $wt = Invoke-Git -GitArgs @('-C', $RepoRoot, 'worktree', 'add', $wtPath, '-b', $branch, $worktreeBase)
         }
         if ($wt.ExitCode -ne 0) { Fail "Could not create worktree: $($wt.Output)" }
         $result.worktree_path = $wtPath
@@ -150,6 +167,6 @@ switch ($Tier) {
     'medium' { Write-Output "Medium: on branch '$branch' in the primary tree." }
     'heavy' {
         $envNote = if ($result.copied_env.Count -gt 0) { " Copied env: $($result.copied_env -join ', ')." } else { "" }
-        Write-Output "Heavy: worktree at '$($result.worktree_path)' on branch '$branch'. Work there; primary tree stays on main.$envNote"
+        Write-Output "Heavy: worktree at '$($result.worktree_path)' on branch '$branch'. Work there; primary tree is unchanged.$envNote"
     }
 }

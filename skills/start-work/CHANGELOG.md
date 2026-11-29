@@ -1,5 +1,7 @@
 # start-work changelog
 
+- 0.1.6 (2026-11-29): Preserve primary HEAD, branch and dirty files during heavy worktree setup; fetch origin/main or use local main without checkout, with regression coverage.
+
 - 0.1.5 (2026-11-22): Bash single-line script-call blocks.
 
 - 0.1.4 (2026-11-06): Model router repair: refer to Codex and Claude workers instead of sub-agents.

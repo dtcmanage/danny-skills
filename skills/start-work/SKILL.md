@@ -2,7 +2,7 @@
 name: start-work
 description: "Classify a unit of code work as light/medium/heavy and set up the right git surface: ship on main, a feat/ branch, or a worktree, with a name that matches the work. Trigger on /start-work, 'start a feature', 'set up a branch/worktree for X', or at the start of non-trivial code work. FAST-PATH: when the surface is already named in plain language — 'start a feat/feature named X' (-> feat branch, checked out) or 'make a new worktree/tree named X' (-> worktree, created and entered) — skip classification and just run it. Do NOT use for planning-only (dt-plan) or a trivial one-line edit you will ship immediately."
 metadata:
-  version: 0.1.5
+  version: 0.1.6
 ---
 
 `<skill>` is this SKILL.md folder, resolved through links; `<danny-skills>` is the repo root two levels above it (see `../../references/conventions.md`).
@@ -55,7 +55,7 @@ If the request is vague about the surface ("start work on X", "I need to do Y") 
    - an **app or server runs from this checkout** (switching the primary tree to an in-progress branch hijacks a running app that auto-reloads templates/assets — it serves the new files against stale in-memory code and 500s);
    - the work touches a **prod-critical path** (NAV, money, DB schema/migration, auth, the live deploy).
 
-   If the gate fires, recommend **heavy (worktree)** regardless of size; the primary tree stays pinned to `main`. In practice almost all agent-run work trips the gate — that is intended.
+   If the gate fires, recommend **heavy (worktree)** regardless of size; leave the primary tree's HEAD, branch and working files untouched, even if another session has it on a different branch with uncommitted work. In practice almost all agent-run work trips the gate — that is intended.
 
    **Only if the gate is clear** (a human editing by hand, solo, sequential, nothing else in flight, no app running) score by size against the rubric in `git-workflow.md`: **Scope** (one file / a few / many) decides light vs medium. Criticality still beats size.
 
@@ -73,9 +73,9 @@ If the request is vague about the surface ("start work on X", "I need to do Y") 
 
    - `light` — stays on `main`, no branch.
    - `medium` — creates and checks out `feat/<slug>` in the primary tree. Use only when Danny is editing interactively AND no app/server runs from this checkout; if an agent is doing the work or a live app reads from this tree, recommend `heavy` instead (see the overrides).
-   - `heavy` — creates a worktree at `..\<repo>-<slug>` on `feat/<slug>`; the primary tree stays on `main`.
+   - `heavy` — fetches `origin main`, then creates a worktree at `..\<repo>-<slug>` on `feat/<slug>` from `origin/main`. Add an existing branch as-is. Without `origin`, base a new branch on local `main` without checking it out. Never checkout, pull, or require a clean primary tree for this tier.
 
-   Pass `-Prefix fix` for a bug fix. The script refuses to run with a dirty tree for `medium`/`heavy` (commit or stash first).
+   Pass `-Prefix fix` for a bug fix. Only `medium` requires a clean tree (commit or stash first). Light and medium keep their checkout/pull behavior. `-SkipPull` skips the pull for light/medium and the fetch for heavy; heavy then uses the cached `origin/main` if `origin` exists. Heavy always reports `main_pulled: false`.
 
 6. **Report** the tier, the one-line rationale, the branch, and the worktree path (if any). For `heavy`, tell Danny the worktree directory to work in.
 
@@ -84,5 +84,5 @@ If the request is vague about the surface ("start work on X", "I need to do Y") 
 - Do not run for planning-only work (`dt-plan` produces docs, not code) or for a trivial one-line edit being shipped immediately.
 - Names must describe the work; reject generic names and ask for intent.
 - The tier rubric and naming convention live in `git-workflow.md` — do not redefine them here.
-- The script never pushes and never merges; it only sets up the branch/worktree from a current `main`. Landing is `/git-merge-feature`.
+- The script never pushes and never merges; new worktrees start from fetched `origin/main` (local `main` without an origin), and existing branches retain their commits. Landing is `/git-merge-feature`.
 - Agent-neutral: the recommendation and setup are identical whether Claude or Codex runs it.
