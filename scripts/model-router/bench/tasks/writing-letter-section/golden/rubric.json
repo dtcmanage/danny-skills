@@ -15,7 +15,7 @@
     },
     {
       "id": "length",
-      "criterion": "230-270 words in one section with no headings or bullet list."
+      "criterion": "At most 170 words in one concise section with no headings or bullet list; no minimum word count."
     },
     {
       "id": "voice",
@@ -23,7 +23,7 @@
     },
     {
       "id": "padding",
-      "criterion": "No banned phrases (delve, foster, leverage, it is worth noting, Bottom Line) or canned concluding summary."
+      "criterion": "No sentences that only repeat earlier sentences or state generic intentions; no banned phrases (delve, foster, leverage, it is worth noting, Bottom Line) or canned concluding summary."
     }
   ]
 }

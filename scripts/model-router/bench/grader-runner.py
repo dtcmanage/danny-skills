@@ -15,6 +15,8 @@ import sys
 import shutil
 import tempfile
 
+from grader_normalization import grade_private
+
 
 class GraderEnvironment(BaseException):
     pass
@@ -127,11 +129,13 @@ def main() -> int:
                     print(json.dumps(verdict))
                     raise SystemExit(0 if valid else 1)
             elif kind in {'exact', 'numeric'} and task.parent.name == 'bench-private-bank' and not task.is_relative_to(Path(__file__).resolve().parent / 'tasks'):
-                # Intake tasks reuse the existing JSON graders without a copied
-                # harness. Plain text exact answers use whitespace-trimmed equality.
-                if kind == 'exact' and (task / 'golden/answer.txt').exists():
-                    raise SystemExit(0 if answer.read_text(encoding='utf-8').strip() ==
-                                     (task / 'golden/answer.txt').read_text(encoding='utf-8').strip() else 1)
+                # Normalize only private intake answers; public task contracts stay local.
+                if kind == 'numeric' or (task / 'golden/answer.txt').exists():
+                    try:
+                        passed = grade_private(task, answer, kind)
+                    except (ValueError, TypeError, OSError):
+                        passed = False
+                    raise SystemExit(0 if passed else 1)
                 primitives = runpy.run_path(str(Path(__file__).resolve().parent / 'tasks/_grading.py'))
                 raise SystemExit(primitives['main'](task, answer))
             else:

@@ -73,6 +73,8 @@
   "scripts/model-router/bench/codex_appserver.py": {"consumers": ["dt-build", "dt-image-gen", "dt-review", "dt-writing-draft", "dt-writing-edit"], "summary_token": "model router"},
   "scripts/model-router/bench/generate-fixtures.py": {"consumers": [], "summary_token": "model router"},
   "scripts/model-router/bench/grader-runner.py": {"consumers": ["dt-build", "dt-image-gen", "dt-review", "dt-writing-draft", "dt-writing-edit"], "summary_token": "model router"},
+  "scripts/model-router/bench/grader_normalization.py": {"consumers": ["dt-build", "dt-image-gen", "dt-review", "dt-writing-draft", "dt-writing-edit"], "summary_token": "model router"},
+  "scripts/model-router/tests/test_grader_normalization.py": {"consumers": [], "summary_token": "model router"},
   "scripts/model-router/bench/requirements-grading.txt": {"consumers": ["dt-build", "dt-image-gen", "dt-review", "dt-writing-draft", "dt-writing-edit"], "summary_token": "model router"},
   "scripts/model-router/bench/review.py": {"consumers": ["dt-build", "dt-image-gen", "dt-review", "dt-writing-draft", "dt-writing-edit"], "summary_token": "model router"},
   "scripts/model-router/bench/check-bank-freeze.ps1": {"consumers": [], "summary_token": "model router"},

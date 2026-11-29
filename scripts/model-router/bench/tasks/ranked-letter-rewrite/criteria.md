@@ -1,4 +1,4 @@
-- Preserve the numbers, periods, realized versus unrealized distinction and uncertainty.
+- Preserve every supplied fact: 4% Q2 net of fees versus 3% benchmark; gain mostly unrealized from two industrial holdings; realized 0.6% loss on a consumer sale; uneven demand and refinancing risk; no forecast of another 4%; cash 12%, up from 8%, due to uninvested proceeds.
 - Explain the cause of the result in clear connected sentences.
 - Follow the supplied voice: direct, restrained and specific.
 - Remove repetition and inflated claims without deleting material qualifications.

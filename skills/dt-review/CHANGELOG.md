@@ -1,5 +1,7 @@
 # dt-review changelog
 
+- 1.19.12 (2026-11-29): Model router: repair bench answer normalization and task-bank grading contracts.
+
 - 1.19.11 (2026-11-29): Freeze the model-router task bank during golden review; refuse changed paths before review writes or benchmarking.
 
 - 1.19.10 (2026-11-29): Shared bench validates configuration controls and distinguishes split judges from execution failures.

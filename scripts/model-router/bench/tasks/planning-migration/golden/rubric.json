@@ -27,7 +27,7 @@
     },
     {
       "id": "constraints",
-      "criterion": "Explicitly honors <=60-second downtime, one operator and no paid new infrastructure."
+      "criterion": "Explicitly honors <=60-second downtime by validating cutover lock duration before switching, uses the existing database at no added cost, and requires only one operator."
     }
   ]
 }

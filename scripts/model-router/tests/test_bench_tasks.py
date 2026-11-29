@@ -131,7 +131,21 @@ def test_writer_tasks_load_with_rubric_and_judge_prompt():
         for name in ("prompt.md", "judge-prompt.md", "golden/answer.md", "known-bad.txt", "fixtures/input.json"):
             assert (task / name).read_text(encoding="utf-8").strip(), name
         assert engine.candidate_prompt(task).startswith((task / "prompt.md").read_text(encoding="utf-8"))
-    assert 120 <= len((TASKS / "writing-status-update/golden/answer.md").read_text().split()) <= 160
+    status_task = TASKS / "writing-status-update"
+    status = (status_task / "golden/answer.md").read_text()
+    facts = json.loads((status_task / "fixtures/input.json").read_text())
+    assert len(status.split()) <= 120
+    assert 2 <= len(status.strip().split("\n\n")) <= 3
+    assert f"{facts['tables_done']} of {facts['tables_total']} tables" in status
+    for fact in (facts["blocker"], facts["next_step"], facts["owner"], facts["target"]):
+        assert fact.lower() in status.lower()
+    assert "blocking three of the remaining tables" in status
+    assert "do not establish whether the other three have blockers" in status
+    assert "The blocker does not apply" not in status
+    assert "at most 120 words" in (status_task / "prompt.md").read_text()
+    status_rubric = json.loads((status_task / "golden/rubric.json").read_text())
+    length = next(line["criterion"] for line in status_rubric["lines"] if line["id"] == "length")
+    assert "At most 120 words" in length and "no minimum word count" in length
     explainer = (TASKS / "writing-explainer-paragraph/golden/answer.md").read_text()
     assert 90 <= len(explainer.split()) <= 130 and "\n\n" not in explainer.strip()
 
@@ -259,8 +273,23 @@ def test_rubric_prompt_and_golden_alignment() -> None:
     assert "fictional vendor SyntheticVault-Example" in research
     assert "all copies stay in the EU and are deleted within 30 days" in research
     writing = (TASKS / "writing-letter-section/golden/answer.md").read_text()
-    assert 230 <= len(writing.split()) <= 270
-    assert len(writing.strip().split("\n\n")) >= 3
+    assert len(writing.split()) <= 170
+    assert len(writing.strip().split("\n\n")) == 2
+    facts = json.loads((TASKS / "writing-letter-section/fixtures/input.json").read_text())
+    assert f"returned {facts['return_pct']}% this quarter" in writing
+    assert f"{facts['benchmark_pct']}% for its benchmark" in writing
+    assert f"Cash ended the quarter at {facts['cash_pct']}%" in writing
+    assert all(driver in writing.lower() for driver in facts["drivers"])
+    assert "do not quantify each driver's contribution, so we infer no weights" in writing
+    assert "do not establish what the next quarter will bring" in writing
+    assert "at most 170 words" in (TASKS / "writing-letter-section/prompt.md").read_text()
+    rubric = json.loads((TASKS / "writing-letter-section/golden/rubric.json").read_text())
+    criteria = {line["id"]: line["criterion"] for line in rubric["lines"]}
+    assert "At most 170 words" in criteria["length"] and "no minimum word count" in criteria["length"]
+    assert "No sentences that only repeat earlier sentences or state generic intentions" in criteria["padding"]
+    for banned in ("delve", "foster", "leverage", "it is worth noting", "bottom line",
+                   "our next assessment", "we will describe"):
+        assert banned not in writing.lower()
 
 
 @pytest.mark.parametrize("newline", ["\n", "\r\n", "\r"])

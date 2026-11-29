@@ -19,7 +19,7 @@
     },
     {
       "id": "length",
-      "criterion": "120-160 words in two or three short paragraphs with no headings or bullet list."
+      "criterion": "At most 120 words in two or three short paragraphs with no headings or bullet list; no minimum word count."
     },
     {
       "id": "voice",

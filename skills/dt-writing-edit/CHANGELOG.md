@@ -1,5 +1,7 @@
 # dt-writing-edit changelog
 
+- 0.4.14 (2026-11-29): Model router: repair bench answer normalization and task-bank grading contracts.
+
 - 0.4.13 (2026-11-29): Freeze the model-router task bank during golden review; refuse changed paths before review writes or benchmarking.
 
 - 0.4.12 (2026-11-29): Detach Linux dispatch worker streams from the caller terminal; promptly stamp HUP, INT and TERM while preserving terminal intentional stops and ordinary-failure retry.

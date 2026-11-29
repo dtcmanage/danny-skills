@@ -1,5 +1,5 @@
-Archive Migration has moved 14 of its 20 tables, so 6 tables remain. Most of the work is therefore done, but one blocker now affects part of what is left.
+Archive Migration has moved 14 of 20 tables. Six tables remain.
 
-The export tool times out on files larger than 2 GB. Because of that timeout, three of the remaining tables are blocked and cannot be exported yet. The blocker does not apply to the other 3 remaining tables, so it holds back three of the 6 tables still to move.
+The export tool times out on files larger than 2 GB, blocking three of the remaining tables. The supplied facts do not establish whether the other three have blockers.
 
-The next step is to split large files before export. The data team owns this step, and its target is the end of the current sprint. Splitting the files is aimed at the three blocked tables, which cannot be exported while files larger than 2 GB still cause the export tool to time out.
+The data team owns the next step: split large files before export. The target is the end of the current sprint.

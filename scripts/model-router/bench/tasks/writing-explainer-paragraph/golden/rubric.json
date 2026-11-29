@@ -15,7 +15,7 @@
     },
     {
       "id": "unsupported",
-      "criterion": "No invented facts: no figures, examples, statistics or claims beyond the supplied facts."
+      "criterion": "No invented facts: no figures, examples, statistics or claims beyond the supplied facts, except arithmetic derived from the supplied example (100 minus 80 is 20; 20 divided by 100 is 20%). No new facts."
     },
     {
       "id": "audience",
