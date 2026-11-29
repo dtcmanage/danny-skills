@@ -1,5 +1,7 @@
 # dt-writing-edit changelog
 
+- 0.4.16 (2026-11-29): Model router outcome sync now appends one row under the lock (30 s wait); update-outcomes merges append-only snapshots and ledger readers keep the last row per key.
+
 - 0.4.15 (2026-11-29): Model router: repair proposal Command Center lanes and permanent-ID closure, alert once per failed proposal, and verify real CLI arguments and tier tie semantics.
 
 - 0.4.14 (2026-11-29): Model router: repair bench answer normalization and task-bank grading contracts.

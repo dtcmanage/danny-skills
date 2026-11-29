@@ -106,8 +106,10 @@ try {
     $script:mode='crash'; $r=Invoke-RouterDispatch $base $fake
     Check ($null -eq $r.finished_utc -and $null -eq $r.execution_result) 'crashed start stays unfinished'
     $script:mode='success'; $o=$base.Clone(); $o.OutputPath=Join-Path $temp 'outside-project.md'; $r=Invoke-RouterDispatch $o $fake
-    $indexed=@(Get-Content (Join-Path $env:DT_MODEL_ROUTER_STATE 'outcomes.jsonl') | ForEach-Object { $_ | ConvertFrom-Json } | Where-Object dispatch_id -eq $r.dispatch_id)
-    Check ($indexed.Count -eq 1 -and $indexed[0].provenance_path -eq ($o.OutputPath+'.provenance.json')) 'ad hoc output outside project is indexed automatically'
+    # Sync appends started and finished snapshots; readers take the last row per key.
+    $indexedRows=@(Get-Content (Join-Path $env:DT_MODEL_ROUTER_STATE 'outcomes.jsonl') | ForEach-Object { $_ | ConvertFrom-Json } | Where-Object dispatch_id -eq $r.dispatch_id)
+    $indexed=@($indexedRows | Group-Object key | ForEach-Object { $_.Group[-1] })
+    Check ($indexed.Count -eq 1 -and $null -ne $indexed[0].finished_utc -and $indexed[0].provenance_path -eq ($o.OutputPath+'.provenance.json')) 'ad hoc output outside project is indexed automatically'
 
     # Import correlated provenance, including ad hoc files outside .dt-build.
     Remove-Item -LiteralPath (Join-Path $env:DT_MODEL_ROUTER_STATE 'outcomes.jsonl')

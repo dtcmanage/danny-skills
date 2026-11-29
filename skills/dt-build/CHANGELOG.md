@@ -1,5 +1,9 @@
 # dt-build — CHANGELOG
 
+## 2.71.16
+
+- Model router outcome sync now appends one row under the lock (30 s wait); update-outcomes merges append-only snapshots and ledger readers keep the last row per key.
+
 ## 2.71.15
 
 - Model router: repair proposal Command Center lanes and permanent-ID closure, alert once per failed proposal, and verify real CLI arguments and tier tie semantics.
