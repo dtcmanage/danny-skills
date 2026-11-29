@@ -29,6 +29,9 @@ function Get-GateSteps {
         # Dispatch's aggregate includes the real-wrapper ledger fixtures and the
         # read guard. Acceptance and wrapper consumers live under dt-build.
         @{ Name='router-dispatch'; Skill='dt-build'; Consumers=@('dt-review','dt-image-gen','dt-writing-draft','dt-writing-edit'); Command='& ./scripts/model-router/tests/test-dispatch.ps1'; Slots=4 }
+        # Requires the real sibling CC parser; absence fails explicitly rather than
+        # silently skipping the production argv contract in the full gate.
+        @{ Name='router-proposals'; Skill='dt-build'; Consumers=@('dt-review','dt-image-gen','dt-writing-draft','dt-writing-edit'); Command='& ./scripts/model-router/tests/test-proposal-items.ps1; if (-not $?) { exit 1 }; & $env:DANNY_SKILLS_TEST_PYTHON -m pytest -n ([Math]::Min(2,[int]$env:DT_TEST_WORKER_LIMIT)) scripts/model-router/tests/test_bench_tiers.py -q; exit $LASTEXITCODE'; Slots=2 }
         @{ Name='versioning-tests'; Skill=''; Command='& ./scripts/test-versioning-policy.ps1' }
         @{ Name='worker-session'; Skill='dt-build'; Consumers=@('dt-review','dt-image-gen','dt-writing-draft','dt-writing-edit'); Command='& ./scripts/tests/test-worker-session.ps1' }
         @{ Name='review'; Skill='dt-review'; Command='& ./skills/dt-review/tests/run-tests.ps1' }

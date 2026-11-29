@@ -100,6 +100,43 @@ def test_per_model_and_legacy_efforts(tmp_path: Path):
     assert all(tier['candidate']['effort'] == 'low' for tier in result['tiers'])
 
 
+def test_standard_tie_proposal_survives_combined_non_tie(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    # Reproduce 7768b091's semantics without saved live data or model calls:
+    # standard ties; hard has a winner; beyond remains advisory.
+    tasks = tmp_path / 'tasks'
+    for tier in ('standard', 'hard', 'beyond'):
+        folder = tasks / f'synthetic-{tier}'
+        folder.mkdir(parents=True)
+        (folder / 'task.json').write_text(json.dumps(dict(
+            id=folder.name, job='deep-thinker', category='planning',
+            grader='exact', difficulty=tier)))
+        (folder / 'prompt.md').write_text(f'Synthetic {tier} task.')
+        (folder / 'known-good.txt').write_text('pass')
+        monkeypatch.setitem(engine.CANDIDATE_INPUTS, folder.name, ())
+    entry = roster('deep-thinker')['jobs']['deep-thinker']
+
+    def dispatch(request: dict) -> dict:
+        losing_hard = 'Synthetic hard' in request['prompt'] and request['model'] == entry['backup']
+        return {'status': 'ok', 'answer': 'fail' if losing_hard else 'pass'}
+
+    result = run(tmp_path / 'state', job='deep-thinker', tasks=tasks, approved=True,
+                 dispatch=dispatch, grade=lambda task, answer: {'status': answer})
+    standard, hard = result['tiers']
+    assert standard['tied'] and standard['tie_qualified']
+    assert not hard['tied'] and not hard['tie_qualified']
+    assert hard['better'] == entry['first']
+    assert not result['tied'] and not result['tie_qualified']
+    assert not result['beyond']['tied'] and not result['beyond']['tie_qualified']
+    proposals = list((tmp_path / 'state' / 'tie-proposals').glob('*.json'))
+    assert len(proposals) == 1
+    proposal = json.loads(proposals[0].read_text())
+    assert proposal['job'] == 'deep-thinker' and proposal['tier'] == 'standard'
+    assert proposal['status'] == 'pending'
+    assert proposal['configurations'] == standard['configurations']
+    report = json.loads(Path(result['report_paths']['json']).read_text())
+    assert not report['tied'] and report['tiers'][0]['tie_qualified']
+
+
 @pytest.mark.parametrize('standard_passes,hard_passes,proposed', [(2, 3, 'standard'), (1, 1, 'beyond'), (1, 2, None)])
 def test_relabel_uses_first_choice_three_reps_and_never_writes_bank(tmp_path: Path, standard_passes: int, hard_passes: int, proposed: str | None):
     entry = roster('coder')['jobs']['coder']

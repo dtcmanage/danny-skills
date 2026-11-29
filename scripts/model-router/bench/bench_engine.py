@@ -854,6 +854,10 @@ def _run_bench(*, job: str, candidate: str, incumbent: str, trigger: str,
         combined['insufficient_evidence'] = any(r['insufficient_evidence'] for r in results if r['tier'] != 'beyond')
         combined['baseline_drops'] = [dict(drop, tier=result['tier']) for result in results if result['tier'] != 'beyond' for drop in result['baseline_drops']]
         combined['shortfall_tasks'] = sum(result['shortfall_tasks'] for result in results if result['tier'] != 'beyond')
+        # Combined tied is an all-routable-tiers display summary, not approval
+        # authority. run_bench passes each tier's tie_qualified to
+        # save_tie_proposal after all tiers and the final spend check finish;
+        # a standard tie remains approvable when hard has a winner.
         combined['tied'] = all(result['tied'] for result in results if result['tier'] != 'beyond')
         winners = {result['better'] for result in results if result['tier'] != 'beyond' and result['better'] is not None}
         combined['better'] = next(iter(winners)) if len(winners) == 1 and all(result['raw_gate'] != 'unknown' for result in results if result['tier'] != 'beyond') else None

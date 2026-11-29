@@ -28,14 +28,28 @@ function Get-FriendlyModel([string]$Model) {
     if ($Model -match '(?i)(opus|sol|luna|haiku|sonnet|fable|astra|terra)') { return [Globalization.CultureInfo]::InvariantCulture.TextInfo.ToTitleCase($Matches[1].ToLowerInvariant()) }
     return 'the proposed model'
 }
-function Add-ProposalError([string]$Message) {
+function Add-ProposalError([string]$Message, [string]$ProposalKey = '') {
+    if ($ProposalKey) { $Message = "$ProposalKey`: $Message" }
     $summary.errors += $Message
     [Console]::Error.WriteLine("Warning: proposal items: $Message")
     try {
         [IO.Directory]::CreateDirectory($StateDir) | Out-Null
-        $row = @{at=([datetimeoffset]::UtcNow.ToString('o'));error=$Message} | ConvertTo-Json -Compress
+        $row = @{at=([datetimeoffset]::UtcNow.ToString('o'));proposal_key=$ProposalKey;error=$Message} | ConvertTo-Json -Compress
         [IO.File]::AppendAllText((Join-Path $StateDir 'proposal-items.log'), "$row`n", [Text.UTF8Encoding]::new($false))
     } catch { [Console]::Error.WriteLine("Warning: proposal items log: $($_.Exception.Message)") }
+}
+function Send-ProposalAddFailure($Item) {
+    # Use the reconciled state for the existing channel's persistent dedup ledger.
+    # Log the original failure before calling this best-effort notification.
+    $priorState = $env:DT_MODEL_ROUTER_STATE
+    try {
+        $env:DT_MODEL_ROUTER_STATE = $StateDir
+        . (Join-Path $PSScriptRoot 'send-router-alert.ps1')
+        $message = "Model router could not put a decision on your Command Center list: $($Item.title). The proposal is still pending. Ask the Skill Creation session to check proposal-items.log and retry:`ncd `"$repo`"`npwsh -NoProfile -File scripts/model-router/sync-proposal-items.ps1 -StateDir $(Quote-ProposalArgument $StateDir)"
+        $result = Send-RouterAlert -Key ("proposal-item-add-failed:" + $Item.key) -Message $message -ChatToStderr
+        if (-not $result.sent -or $result.log_error) { throw "Alert status: $($result.error) $($result.log_error)" }
+    } catch { Add-ProposalError -Message ("Add failure alert failed: " + $_.Exception.Message) -ProposalKey $Item.key }
+    finally { $env:DT_MODEL_ROUTER_STATE = $priorState }
 }
 function Invoke-ProposalCc([string[]]$Arguments) {
     # A child isolates exit/throw and LASTEXITCODE from approval and cadence callers.
@@ -193,9 +207,14 @@ try {
             foreach ($item in @($pending.Values | Sort-Object key)) {
                 if ($item.key -in $openKeys) { continue }
                 try {
-                    $null = Invoke-ProposalCc -Arguments @('add','--title',$item.title,'--workstation','Skill Creation','--kind','needs-you','--area','build','--context',$item.context,'--next-action','Say approve or decline.','--details',$item.details,'--starter-prompt',$item.starter,'--thread-key',$item.key)
+                    # Danny decides, then a follow-on session applies the decision.
+                    # Every supported proposal supplies that session's starter prompt.
+                    $null = Invoke-ProposalCc -Arguments @('add','--title',$item.title,'--workstation','Skill Creation','--kind','needs-you','--lane','you-then-ai','--area','build','--context',$item.context,'--next-action','Say approve or decline.','--details',$item.details,'--starter-prompt',$item.starter,'--thread-key',$item.key)
                     $summary.added += $item.key
-                } catch { Add-ProposalError $_.Exception.Message }
+                } catch {
+                    Add-ProposalError -Message $_.Exception.Message -ProposalKey $item.key
+                    Send-ProposalAddFailure $item
+                }
             }
             foreach ($item in $open) {
                 $key = [string](Get-ProposalValue $item 'thread_key' '')
@@ -205,8 +224,10 @@ try {
                     foreach ($prefix in $replaced.Keys) { if ($key.StartsWith($prefix)) { $note = $replaced[$prefix]; break } }
                 }
                 try {
-                    $null = Invoke-ProposalCc -Arguments @('done',"id:$($item.id)",'--done-note',$note)
-                    $summary.closed += @{id=$item.id;key=$key;note=$note}
+                    $permanentId = [string](Get-ProposalValue $item 'permanent_id' '')
+                    if ($permanentId -notmatch '^[1-9][0-9]*$') { throw "Missing or invalid permanent_id for $key" }
+                    $null = Invoke-ProposalCc -Arguments @('done',"id:$permanentId",'--done-note',$note)
+                    $summary.closed += @{id=$permanentId;key=$key;note=$note}
                 } catch { Add-ProposalError $_.Exception.Message }
             }
         }

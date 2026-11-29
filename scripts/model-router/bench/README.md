@@ -147,6 +147,16 @@ Ranked quality is unknown without at least three jointly scored rounds. Missing 
 and unavailable judges cannot establish a tie. The ledger reader displays historical
 unscored sides as unknown without rewriting saved rows or validating old tie approvals.
 
+For coder and deep-thinker, top-level `tied` means **all routable tiers** tied
+(standard and hard when present; beyond never counts). It can be false while
+`tiers[standard].tied` is true. The combined result's qualification flags are
+always false: approval proposals come from each tier's `tie_qualified`, which
+also requires sufficient ranked-quality evidence when ranked tasks apply.
+`save_tie_proposal` additionally checks shadow mode and the approved roster's
+model and effort pair, and records the bank identity for approval revalidation.
+Approve the pending tier proposal with `approve-roster.ps1 -ApproveTie -Job ... -Difficulty standard|hard`;
+the combined `tied` field never authorizes approval.
+
 A coordinator may run one tiny transport probe with
 `pwsh -NoProfile -File scripts/model-router/bench/smoke-transport.ps1 -Vendor codex -Model <non-frontier-model> -Live -OutDir <temporary-folder>`
 (or `-Vendor claude` with a Claude model). Omitting `-Model` uses the configured fast

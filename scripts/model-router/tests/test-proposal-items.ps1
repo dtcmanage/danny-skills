@@ -6,11 +6,26 @@ function Assert-True([bool]$Condition,[string]$Name) { if (-not $Condition) { th
 $temp = Join-Path ([IO.Path]::GetTempPath()) ('proposal-items-' + [guid]::NewGuid().ToString('N'))
 $state = Join-Path $temp 'state'
 $saved = @{}
-foreach ($name in @('DT_MODEL_ROUTER_STATE','DT_ROUTER_CC_COMMAND','DT_ROUTER_TEST_FAKE_CLI_ROOT','DT_PROPOSAL_CC_ROOT','DT_PROPOSAL_CC_FAIL')) { $saved[$name] = [Environment]::GetEnvironmentVariable($name) }
+foreach ($name in @('DT_MODEL_ROUTER_STATE','DT_ROUTER_CC_COMMAND','DT_ROUTER_TEST_FAKE_CLI_ROOT','DT_PROPOSAL_CC_ROOT','DT_PROPOSAL_CC_FAIL','DT_PROPOSAL_ADD_FAIL','DT_MODEL_ROUTER_ALERT_TRANSPORT','DT_MODEL_ROUTER_LIVE_ALERT','DT_PROPOSAL_ALERT_FAIL')) { $saved[$name] = [Environment]::GetEnvironmentVariable($name) }
 [IO.Directory]::CreateDirectory($state) | Out-Null
 $env:DT_MODEL_ROUTER_STATE = $state
 $env:DT_PROPOSAL_CC_ROOT = $temp
 $env:DT_PROPOSAL_CC_FAIL = ''
+$env:DT_PROPOSAL_ADD_FAIL = ''
+$env:DT_PROPOSAL_ALERT_FAIL = ''
+$env:DT_MODEL_ROUTER_LIVE_ALERT = ''
+$transport = Join-Path $temp 'alert-transport.ps1'
+[IO.File]::WriteAllText($transport, @'
+param($request)
+if ($env:DT_PROPOSAL_ALERT_FAIL) { throw 'FAKE_ALERT_FAILURE' }
+if ($request.kind -eq 'secret') { return 'fake-secret' }
+if ($request.uri -like '*/applications/@me') { return [pscustomobject]@{owner=@{id='fixture-owner'}} }
+if ($request.uri -like '*/channels/*/messages') {
+    Add-Content -LiteralPath (Join-Path $env:DT_PROPOSAL_CC_ROOT 'messages.jsonl') -Value $request.body
+}
+return [pscustomobject]@{id='fixture-channel'}
+'@)
+$env:DT_MODEL_ROUTER_ALERT_TRANSPORT = $transport
 $fake = Join-Path $temp 'cc.ps1'
 [IO.File]::WriteAllText($fake, @'
 $ErrorActionPreference = 'Stop'
@@ -20,15 +35,24 @@ if ($env:DT_PROPOSAL_CC_FAIL) { throw 'FAKE_CC_FAILURE' }
 $db = Join-Path $root 'items.json'
 $items = @(if (Test-Path $db) { Get-Content $db -Raw | ConvertFrom-Json })
 switch ($args[0]) {
-    list { ConvertTo-Json -InputObject @($items | Where-Object status -eq open) -Depth 15 -Compress }
+    list {
+        # Match command_center.cli's real adapter: permanent_id, never id.
+        $shown = @($items | Where-Object status -eq open | ForEach-Object {
+            $row = $_ | Select-Object -Property * -ExcludeProperty id
+            $row | Add-Member permanent_id $_.id
+            $row
+        })
+        ConvertTo-Json -InputObject $shown -Depth 15 -Compress
+    }
     add {
+        if ($env:DT_PROPOSAL_ADD_FAIL) { throw $env:DT_PROPOSAL_ADD_FAIL }
         $fields = @{}
         for ($i=1; $i -lt $args.Count; $i+=2) { $fields[$args[$i].Substring(2).Replace('-','_')] = $args[$i+1] }
         $existing = @($items | Where-Object thread_key -eq $fields.thread_key)
         if ($existing.Count) { $item = $existing[0] }
         else {
             $item = [pscustomobject]$fields
-            $item | Add-Member id ([guid]::NewGuid().ToString('N'))
+            $item | Add-Member id (1001+$items.Count)
             $item | Add-Member num ($items.Count+1)
             $item | Add-Member status open
             $item | Add-Member done_note ''
@@ -82,13 +106,15 @@ try {
     }
     foreach ($item in $items) {
         Assert-True ($expected[$item.thread_key] -eq $item.title) "friendly title and instance key $($item.thread_key)"
-        Assert-True ($item.workstation -eq 'Skill Creation' -and $item.kind -eq 'needs-you' -and $item.area -eq 'build' -and $item.next_action -eq 'Say approve or decline.') 'owner item fields'
+        Assert-True ($item.workstation -eq 'Skill Creation' -and $item.kind -eq 'needs-you' -and $item.lane -eq 'you-then-ai' -and $item.area -eq 'build' -and $item.next_action -eq 'Say approve or decline.') 'owner item fields and follow-on lane'
         Assert-True ($item.context -match 'Proposed .+ ET\.' -and $item.starter_prompt -match 'confirm the live roster' -and $item.details -match 'cd ".+"\r?\npwsh') 'ET context and actionable commands'
     }
     Assert-True (($items | Where-Object thread_key -like '*/effort/*').context -match '2026-11-15 5:41 PM ET') 'Eastern standard time conversion'
     Assert-True (($items | Where-Object thread_key -like '*/effort/*').context -match 'current choice passed 5 tasks; higher effort passed 7 tasks') 'context includes recorded pass counts'
     $again = Invoke-Sync
     Assert-True ($again.added.Count -eq 0 -and (Read-Items).Count -eq 4) 'rerun adds nothing'
+    $listed = @(& pwsh -NoProfile -File $fake list | ConvertFrom-Json)
+    Assert-True ($listed[0].permanent_id -eq $items[0].id -and -not $listed[0].PSObject.Properties['id'] -and $listed[0].num -ne $listed[0].permanent_id) 'real list shape separates permanent id from display number and omits id'
     foreach ($status in @('approved','declined','revoked','superseded')) {
         if ($status -ne 'approved') { $tie.run_id = 'run-' + $status; $tie.status='pending'; Write-RouterJsonAtomic $tiePath $tie; $null = Invoke-Sync }
         $tie.status = $status
@@ -96,6 +122,8 @@ try {
         Write-RouterJsonAtomic $tiePath $tie
         $result = Invoke-Sync
         Assert-True ($result.closed.Count -eq 1 -and $result.closed[0].note -ceq "$([Globalization.CultureInfo]::InvariantCulture.TextInfo.ToTitleCase($status)) 2026-11-15 5:41 PM ET.") "$status closes with exact note and stable key"
+        $settled = @(Read-Items | Where-Object thread_key -eq "router-proposal/tie/deep-thinker/$($tie.run_id)")[0]
+        Assert-True ($settled.status -eq 'done' -and [string]$settled.id -eq $result.closed[0].id) 'add -> decide -> close addresses the permanent id from real list shape'
     }
     Remove-Item -LiteralPath $frontierPath
     $result = Invoke-Sync
@@ -185,6 +213,43 @@ try {
     Write-RouterJsonAtomic (Join-Path $state 'roster.json') $current
     $result=Invoke-Sync
     Assert-True ($result.closed.Count -eq 1 -and $result.closed[0].note -like 'Approved * ET.') 'effective exception settles category change while default differs'
+    # Fail adds only (list must succeed). Vary error text without changing the key.
+    $tie.run_id='failure-one'; $tie.status='pending'; Write-RouterJsonAtomic $tiePath $tie
+    $env:DT_PROPOSAL_ADD_FAIL = 'FIRST_ADD_ERROR'
+    $result = Invoke-Sync
+    Assert-True ($result.added.Count -eq 0 -and $result.errors.Count -eq 1) 'failed add remains best effort'
+    $env:DT_PROPOSAL_ADD_FAIL = 'SECOND_ADD_ERROR'
+    $result = Invoke-Sync
+    $messages = @(Get-Content (Join-Path $temp 'messages.jsonl') | ForEach-Object { $_ | ConvertFrom-Json })
+    Assert-True ($messages.Count -eq 1 -and $messages[0].content -match 'could not put a decision' -and $messages[0].content -match 'sync-proposal-items.ps1') 'two failed adds with changing errors deliver one friendly actionable channel alert'
+    $failureKey = 'router-proposal/tie/deep-thinker/failure-one'
+    $logged = @(Get-Content (Join-Path $state 'proposal-items.log') | ForEach-Object { $_ | ConvertFrom-Json } | Where-Object proposal_key -eq $failureKey)
+    Assert-True ($logged.Count -eq 2 -and $logged[0].error -match 'FIRST_ADD_ERROR' -and $logged[1].error -match 'SECOND_ADD_ERROR' -and $logged[0].error.Contains($failureKey)) 'persistent log records proposal key and each original error'
+    $tie.run_id='failure-two'; Write-RouterJsonAtomic $tiePath $tie
+    $result = Invoke-Sync
+    Assert-True (@(Get-Content (Join-Path $temp 'messages.jsonl')).Count -eq 2) 'distinct proposal keys deliver independent alerts'
+    $env:DT_PROPOSAL_ADD_FAIL = ''
+    $result = Invoke-Sync
+    Assert-True ($result.added.Count -eq 1 -and $result.errors.Count -eq 0) 'failed add retries successfully without blocking proposal'
+    $tie.run_id='failure-alert'; Write-RouterJsonAtomic $tiePath $tie
+    $env:DT_PROPOSAL_ADD_FAIL = 'ORIGINAL_ADD_ERROR'
+    $env:DT_PROPOSAL_ALERT_FAIL = '1'
+    $result = Invoke-Sync
+    Assert-True ($result.errors.Count -eq 2 -and $result.errors[0] -match 'ORIGINAL_ADD_ERROR' -and $result.errors[1] -match 'Add failure alert failed') 'alert delivery failure preserves original error and best-effort completion'
+    $global:LASTEXITCODE = 37
+    Sync-RouterProposalItems -StateDir $state
+    Assert-True ($global:LASTEXITCODE -eq 37 -and $env:DT_MODEL_ROUTER_STATE -eq $state) 'add and alert failures preserve hook caller exit code and state environment'
+    $env:DT_PROPOSAL_ADD_FAIL = ''; $env:DT_PROPOSAL_ALERT_FAIL = ''
+    $result = Invoke-Sync
+    Assert-True ($result.added.Count -eq 1 -and $result.errors.Count -eq 0) 'retry also succeeds after both add and alert failed'
+    # Validate the exact argv captured at the production invocation boundary,
+    # including ties, effort, roster swaps/category exceptions and frontier requests.
+    # The adapter above records calls; it is deliberately not the parser authority.
+    . (Join-Path $PSScriptRoot '../../lib/resolve-test-python.ps1')
+    $testPython = Resolve-TestPython
+    if (-not $testPython.Path) { throw 'Test Python unavailable' }
+    & $testPython.Path (Join-Path $PSScriptRoot 'validate_proposal_cc_argv.py') (Join-Path $temp 'calls.jsonl')
+    Assert-True ($LASTEXITCODE -eq 0) 'production add argv accepted by actual Command Center parser'
     Write-Output "All $script:passed proposal item tests passed."
 } finally {
     Exit-RouterTestCodexHome $fixture

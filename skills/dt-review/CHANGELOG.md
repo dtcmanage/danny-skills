@@ -1,5 +1,7 @@
 # dt-review changelog
 
+- 1.19.13 (2026-11-29): Model router: repair proposal Command Center lanes and permanent-ID closure, alert once per failed proposal, and verify real CLI arguments and tier tie semantics.
+
 - 1.19.12 (2026-11-29): Model router: repair bench answer normalization and task-bank grading contracts.
 
 - 1.19.11 (2026-11-29): Freeze the model-router task bank during golden review; refuse changed paths before review writes or benchmarking.
