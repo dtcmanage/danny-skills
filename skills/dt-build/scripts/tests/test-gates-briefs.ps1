@@ -161,9 +161,21 @@ $r | ConvertTo-Json | Set-Content (Join-Path $PSScriptRoot 'result.json')
 exit $r.exit_code
 '@
     [IO.File]::WriteAllText($probe, $code)
-    & pwsh -NoProfile -File $probe 2> (Join-Path $evidence 'error.log')
-    Assert ($LASTEXITCODE -eq 7) 'probe preserves the real child exit 7'
+    $priorLogRoot = $env:DT_BUILD_LOG_DIR
+    $inheritedLogs = Join-Path $evidence 'workstation/_audits/logs'
+    try {
+        $env:DT_BUILD_LOG_DIR = $inheritedLogs
+        & pwsh -NoProfile -File $probe 2> (Join-Path $evidence 'error.log')
+        Assert ($LASTEXITCODE -eq 7) 'probe preserves the real child exit 7'
+    } finally { $env:DT_BUILD_LOG_DIR = $priorLogRoot }
     $r = Get-Content -Raw (Join-Path $evidence 'result.json') | ConvertFrom-Json
+    $cacheRoot = [IO.Path]::GetFullPath((Join-Path $HOME '.cache')) + [IO.Path]::DirectorySeparatorChar
+    Assert ($r.stdout_path.StartsWith($cacheRoot) -and $r.stderr_path.StartsWith($cacheRoot) -and -not (Test-Path -LiteralPath $inheritedLogs)) 'standalone logs stay in cache and ignore inherited workstation log root'
+    $osTemp = [IO.Path]::GetFullPath([IO.Path]::GetTempPath())
+    if ($osTemp.StartsWith($cacheRoot)) {
+        $scratchLogs = Join-Path $osTemp 'dt-build-acceptance-logs'
+        Assert ($r.stdout_path.StartsWith($scratchLogs + [IO.Path]::DirectorySeparatorChar)) 'standalone logs honor cache-scoped temp scratch'
+    }
     $err = Get-Content -Raw (Join-Path $evidence 'error.log')
     Assert ((Get-Content -Raw $r.stdout_path).Contains('FIRST_LINE') -and (Get-Content -Raw $r.stderr_path).Contains('FIRST_ERROR')) 'persistent logs retain complete output'
     Assert (-not $r.PSObject.Properties['stdout'] -and -not $r.stdout_tail.Contains('FIRST_LINE') -and $r.stdout_tail.Length -le 4000 -and $r.stderr_tail.Length -le 4000) 'JSON carries only bounded tails and paths'

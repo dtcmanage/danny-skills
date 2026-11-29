@@ -1,5 +1,7 @@
 from pathlib import Path
 import json
+import os
+import subprocess
 import sys
 
 import pytest
@@ -7,6 +9,45 @@ import pytest
 from test_bench_runner import run
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import cost_report
+
+
+def test_integration_child_without_temp(tmp_path: Path) -> None:
+    """Exercise the real child launcher with Linux's unset TEMP and cache scratch."""
+    source = Path(__file__).with_name('test-bench-integration.ps1')
+    scratch = tmp_path / 'scratch'
+    scratch.mkdir()
+    (tmp_path / 'child.ps1').write_text("'SUMMARY: 3 passed; 0 failed'", encoding='utf-8')
+    probe = tmp_path / 'probe.ps1'
+    probe.write_text('''param([string]$Source)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+$tokens = $null; $errors = $null
+$ast = [Management.Automation.Language.Parser]::ParseFile($Source, [ref]$tokens, [ref]$errors)
+$function = $ast.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Invoke-IntegrationChild' }, $false)
+$launcher = Join-Path $PSScriptRoot 'launcher.ps1'
+$code = @'
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+$SuiteTimeoutSeconds = 30
+$hiddenWindow = if ($IsWindows) { @{WindowStyle='Hidden'} } else { @{} }
+'@ + "`n" + $function.Extent.Text + "`n" + @'
+$count = Invoke-IntegrationChild 'child.ps1' '^SUMMARY: ([1-9]\\d*) passed; 0 failed$'
+if ($count -ne 3) { throw 'Wrong child summary' }
+'@
+[IO.File]::WriteAllText($launcher, $code)
+& pwsh -NoProfile -File $launcher
+exit $LASTEXITCODE
+''', encoding='utf-8')
+    env = os.environ.copy()
+    env.pop('TEMP', None)
+    env.update(TMPDIR=str(scratch), TMP=str(scratch))
+    result = subprocess.run(['pwsh', '-NoProfile', '-File', str(probe), str(source)],
+                            env=env, capture_output=True, text=True, timeout=40)
+    assert result.returncode == 0, result.stdout + result.stderr
+    logs = list(scratch.glob('bench-child-*'))
+    assert len(logs) == 1
+    assert (logs[0] / 'stdout.log').read_text().strip() == 'SUMMARY: 3 passed; 0 failed'
+    assert not (logs[0] / 'stderr.log').read_text().strip()
 
 
 @pytest.mark.parametrize('job,effort', [('fast', 'low'), ('coder', 'medium'), ('deep-thinker', 'high'), ('writer', 'medium')])

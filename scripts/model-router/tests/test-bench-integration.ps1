@@ -4,7 +4,7 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 # Child suites have isolated function scopes, checked exits, and one numeric summary.
 function Invoke-IntegrationChild([string]$Name, [string]$SummaryPattern) {
-    $logRoot=Join-Path $env:TEMP ('bench-child-'+[guid]::NewGuid().ToString('N'))
+    $logRoot=Join-Path ([IO.Path]::GetTempPath()) ('bench-child-'+[guid]::NewGuid().ToString('N'))
     [void][IO.Directory]::CreateDirectory($logRoot)
     $out=Join-Path $logRoot 'stdout.log'; $err=Join-Path $logRoot 'stderr.log'
     $child=Start-Process pwsh @hiddenWindow -ArgumentList @('-NoProfile','-File',('"'+(Join-Path $PSScriptRoot $Name)+'"')) -RedirectStandardOutput $out -RedirectStandardError $err -PassThru
@@ -27,7 +27,7 @@ $researchPassed = [int]$Matches[1]
 $integrationChecks = 0
 function Check([bool]$ok, [string]$name) { if (-not $ok) { throw $name }; $script:integrationChecks++ }
 $prior = $env:DT_MODEL_ROUTER_STATE
-$temp = Join-Path $env:TEMP ('bench-integration-' + [guid]::NewGuid().ToString('N'))
+$temp = Join-Path ([IO.Path]::GetTempPath()) ('bench-integration-' + [guid]::NewGuid().ToString('N'))
 $env:DT_MODEL_ROUTER_STATE = $temp
 . (Join-Path $PSScriptRoot 'fixtures/router-test-codex-home.ps1')
 $integrationFixture = Enter-RouterTestCodexHome

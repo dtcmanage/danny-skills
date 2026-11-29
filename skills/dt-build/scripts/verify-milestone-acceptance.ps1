@@ -213,10 +213,21 @@ function Invoke-NamedCommand {
         $testEncoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($effectiveCommand))
         $effectiveCommand = "& '$lockPath' -Reason '$reasonQuoted' -ReadyFile '$readyQuoted' pwsh -NoProfile -EncodedCommand $testEncoded; exit `$LASTEXITCODE"
     }
-    # Runtime callers supply the retained run folder. Standalone callers (including
-    # AST-extracted probes) have no acceptance-main context and keep temp logs.
-    if ($env:DT_BUILD_LOG_DIR) { $LogRoot = $env:DT_BUILD_LOG_DIR }
-    elseif ([string]::IsNullOrWhiteSpace($LogRoot)) { $LogRoot = Join-Path ([IO.Path]::GetTempPath()) 'dt-build-acceptance-logs' }
+    # Runtime callers supply the retained run folder and may override it with the
+    # worker's log directory. Standalone callers (including AST-extracted probes)
+    # must not borrow an inherited workstation log directory.
+    if ([string]::IsNullOrWhiteSpace($LogRoot)) {
+        $cacheRoot = [IO.Path]::GetFullPath((Join-Path $HOME '.cache'))
+        $tempRoot = [IO.Path]::GetFullPath([IO.Path]::GetTempPath())
+        $comparison = if ($IsWindows) { [StringComparison]::OrdinalIgnoreCase } else { [StringComparison]::Ordinal }
+        # Honor cache-scoped TMPDIR/TMP/TEMP scratch supplied by the caller.
+        # Default OS temp folders can live outside cache, including on Windows.
+        if (-not $tempRoot.StartsWith($cacheRoot + [IO.Path]::DirectorySeparatorChar, $comparison)) {
+            $tempRoot = Join-Path $cacheRoot 'danny-skills/tmp'
+        }
+        $LogRoot = Join-Path $tempRoot 'dt-build-acceptance-logs'
+    }
+    elseif ($env:DT_BUILD_LOG_DIR) { $LogRoot = $env:DT_BUILD_LOG_DIR }
     # Other invocations own their evidence; never age-delete their folders here.
     $logDir = Join-Path $logRoot ([guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory -Path $logDir -Force | Out-Null

@@ -1,5 +1,9 @@
 # dt-build — CHANGELOG
 
+## 2.71.6
+
+- Keep standalone acceptance command logs in cache scratch instead of inherited workstation audit folders; preserve runtime log overrides.
+
 ## 2.71.5
 
 - Exclude first-response bootstrap input from bounded reads, allow 750k subsequent input, and preserve actionable partial extracts with vendor regression coverage.
