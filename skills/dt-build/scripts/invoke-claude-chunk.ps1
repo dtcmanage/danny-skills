@@ -412,6 +412,8 @@ $outputInvocation = $null
 $streamPath = "$OutputPath.stream.log"
 $provenancePath = "$OutputPath.provenance.json"
 $provenanceWritten = $false
+$workerIo = $null
+Set-DispatchSignalEvidencePath -Path $provenancePath
 
 if (-not $DispatchContext.requested_model) { $DispatchContext.requested_model = $resolvedModel }
 if (-not $temporaryOutput) {
@@ -484,6 +486,7 @@ try {
     . (Join-Path $PSScriptRoot 'worker-standing-rules.ps1')
     if (-not $Preflight) { $startInfo.Environment['DT_BUILD_LOG_DIR'] = Get-WorkerLogDirectory -ProjectRoot $projectRoot -OutputPath $OutputPath -Label 'claude' }
     foreach ($arg in @($prefixArgs) + @($args)) { [void]$startInfo.ArgumentList.Add($arg) }
+    $workerIo = Set-DispatchWorkerFileStdio -StartInfo $startInfo
     $null = Set-WorkerOwnSession -StartInfo $startInfo
 
     :dispatch do {
@@ -501,19 +504,20 @@ try {
     if ($SingleDispatch -and $dispatchCount -ge 1) { throw "CLAUDE_INVOKE_FAIL: -SingleDispatch refused a second child launch." }
     $null = Initialize-WorkerProcessJob
     $frontierLaunch = Start-RouterFrontierDispatch -Resolution $routerPick -DispatchId $dispatchId
+    if ($workerIo) { Write-DispatchWorkerPrompt -Io $workerIo -Prompt $prompt }
     try {
     if (-not $proc.Start()) { throw "CLAUDE_INVOKE_FAIL: failed to start claude CLI." }
     } catch { Undo-RouterFrontierReservation -Resolution $routerPick -DispatchId $dispatchId; throw }
     $dispatchCount++
 
-    # Start both drains before writing stdin so neither native pipe can fill and
-    # deadlock the process.
-    $stdoutTask = $proc.StandardOutput.ReadToEndAsync()
-    $stderrTask = $proc.StandardError.ReadToEndAsync()
-    $stdinTask = $proc.StandardInput.WriteAsync($prompt)
-    $stdinClosed = $false
+    # Non-Linux platforms drain both pipes before writing stdin to avoid deadlock.
+    $stdoutTask = if (-not $workerIo) { $proc.StandardOutput.ReadToEndAsync() }
+    $stderrTask = if (-not $workerIo) { $proc.StandardError.ReadToEndAsync() }
+    $stdinTask = if (-not $workerIo) { $proc.StandardInput.WriteAsync($prompt) }
+    $stdinClosed = [bool]$workerIo
     while (-not $proc.HasExited -and (([datetimeoffset](& $script:RouterDiagnosisClock) - $dispatchStarted).TotalMilliseconds -lt $TimeoutMs)) {
         if (Get-DispatchSignalReceipt) {
+            $null = Set-DispatchTerminatedEvidence -Path $provenancePath -Receipt (Get-DispatchSignalReceipt)
             try { $proc.Kill($true) } catch { if (-not $proc.HasExited) { throw } }
             [void]$proc.WaitForExit(5000)
             break
@@ -530,8 +534,19 @@ try {
         try { $proc.Kill($true) } catch { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue }
         [void]$proc.WaitForExit(5000)
     }
-    # Bounded drain: an orphaned descendant holding the output pipes is stopped, never waited on.
-    $completion = Complete-WorkerDispatch -OutputTasks @($stdoutTask, $stderrTask)
+    # Linux reads regular files after cleanup; other platforms retain bounded pipe drains.
+    if ($workerIo) {
+        # Stop owned descendants before reading regular files. No EOF/pipe drain
+        # can hold this poll loop hostage after the caller terminal disappears.
+        $orphans = @(Stop-WorkerJobProcesses)
+        $completion = [pscustomobject]@{
+            stdout=[IO.File]::ReadAllText($workerIo.stdout)
+            stderr=[IO.File]::ReadAllText($workerIo.stderr)
+            orphans_stopped=$orphans
+        }
+    } else {
+        $completion = Complete-WorkerDispatch -OutputTasks @($stdoutTask, $stderrTask)
+    }
     $stdout = $completion.stdout
     $stderr = $completion.stderr
     foreach ($orphan in $completion.orphans_stopped) { $workerOrphansStopped.Add($orphan) }
@@ -819,6 +834,13 @@ catch {
     throw
 }
 finally {
+    if (Get-DispatchSignalReceipt) {
+        if ($proc -and -not $proc.HasExited) {
+            try { $proc.Kill($true); [void]$proc.WaitForExit(5000) } catch { }
+        }
+        $null = Set-DispatchTerminatedEvidence -Path $provenancePath -Receipt (Get-DispatchSignalReceipt)
+    }
+    if ($workerIo) { Remove-Item -LiteralPath $workerIo.folder -Recurse -Force -ErrorAction SilentlyContinue }
     if ($outputInvocation) { $outputInvocation.Dispose() }
     if ($proc) { $proc.Dispose() }
     if ($temporaryOutput) {

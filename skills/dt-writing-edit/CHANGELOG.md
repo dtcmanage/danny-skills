@@ -1,5 +1,7 @@
 # dt-writing-edit changelog
 
+- 0.4.12 (2026-11-29): Detach Linux dispatch worker streams from the caller terminal; promptly stamp HUP, INT and TERM while preserving terminal intentional stops and ordinary-failure retry.
+
 - 0.4.11 (2026-11-29): Shared bench preserves comparison identity and reports dominant unknown-gate causes.
 
 - 0.4.10 (2026-11-29): Treat model router signal stops as terminal without retry or fallback; correct shared dispatch ownership.

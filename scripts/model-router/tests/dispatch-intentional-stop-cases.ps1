@@ -21,6 +21,8 @@ exit $LASTEXITCODE
 $originalFake=[IO.File]::ReadAllText($fakeCli)
 $prefix=@'
 if ($args -notcontains '--version' -and $args -notcontains 'debug') {
+    $targets = @(0..2 | ForEach-Object { [IO.File]::ResolveLinkTarget("/proc/$PID/fd/$_", $false).FullName })
+    $targets | ConvertTo-Json -Compress | Set-Content ($env:STOP_LAUNCHES + '.fds')
     [IO.File]::AppendAllText($env:STOP_LAUNCHES, "$PID`n")
     if ($env:STOP_MODE -eq 'wait') { [Console]::In.ReadToEnd() | Out-Null; Start-Sleep -Seconds 60; exit 1 }
     if ($env:STOP_MODE -in @('failure','recovery-term')) { [Console]::In.ReadToEnd() | Out-Null; [Console]::Error.WriteLine('ordinary failure'); exit 1 }
@@ -28,6 +30,41 @@ if ($args -notcontains '--version' -and $args -notcontains 'debug') {
 '@
 [IO.File]::WriteAllText($fakeCli,$prefix+"`n"+$originalFake)
 foreach($vendor in 'codex','claude') { Copy-Item $fakeCli (Join-Path $fixture.root "$vendor.ps1") -Force }
+# pty.fork supplies a real controlling terminal; closing its master produces
+# kernel SIGHUP. The harness records every PID and never reads a dead PTY.
+$ptyLauncher = Join-Path $temp 'close-pty.py'
+@'
+import os, pathlib, pty, signal, sys, time
+
+pid, master = pty.fork()
+if pid == 0:
+    os.execvp('pwsh', ['pwsh', '-NoProfile', '-File', *sys.argv[1:]])
+pathlib.Path(os.environ['STOP_LAUNCHES'] + '.dispatch').write_text(str(pid))
+deadline = time.monotonic() + 60
+closed = False
+reaped = False
+try:
+    while time.monotonic() < deadline:
+        done, status = os.waitpid(pid, os.WNOHANG)
+        if done:
+            reaped = True
+            sys.exit(os.waitstatus_to_exitcode(status) & 255)
+        ready = pathlib.Path(os.environ['STOP_LAUNCHES'])
+        if not closed and ready.exists() and ready.read_text().strip():
+            os.close(master)
+            closed = True
+        time.sleep(0.02)
+    raise TimeoutError('dispatch did not exit after controlling PTY closed')
+finally:
+    if not closed:
+        os.close(master)
+    if not reaped:
+        try:
+            os.kill(pid, signal.SIGKILL)
+            os.waitpid(pid, 0)
+        except ProcessLookupError:
+            pass
+'@ | Set-Content $ptyLauncher
 # Healthy status seams guarantee an ordinary error takes exactly the unexplained one-retry path.
 @'
 $script:RouterDiagnosisDns={ param($ApiHost) $env:STOP_MODE -ne 'recovery-term' }
@@ -57,7 +94,7 @@ try {
         StopCheck ($script:stopInvocations -eq 1 -and $r.execution_result -eq $terminal) "$terminal stamp prevents cross-vendor fallback"
     }
     foreach($lane in 'codex','claude') {
-        foreach($mode in 'worker-term','dispatch-term','recovery-term','failure','timeout') {
+        foreach($mode in 'worker-term','dispatch-term','dispatch-hup','dispatch-int','pty-close','recovery-term','failure','timeout') {
             $name="$lane-$mode"
             $env:STOP_MODE=if($mode -in @('failure','recovery-term')){$mode}else{'wait'}
             $env:STOP_LAUNCHES=Join-Path $temp "$name.pids"
@@ -68,7 +105,12 @@ try {
             $o=$base.Clone(); $o.Lane=$lane; $o.OutputPath=Join-Path $temp "$name.md"; $o.TimeoutMs=if($mode -eq 'timeout'){1800}else{12000}
             $optionPath=Join-Path $temp "$name.json"; $o | ConvertTo-Json | Set-Content $optionPath
             $psi=[Diagnostics.ProcessStartInfo]::new('pwsh')
-            foreach($arg in @('-NoProfile','-File',$launcher,$optionPath,$fakeCli,$env:M04_REPO_ROOT)) { [void]$psi.ArgumentList.Add($arg) }
+            $launchArgs = @('-NoProfile','-File',$launcher,$optionPath,$fakeCli,$env:M04_REPO_ROOT)
+            if ($mode -eq 'pty-close') {
+                $psi.FileName = if ($env:DANNY_SKILLS_TEST_PYTHON) { $env:DANNY_SKILLS_TEST_PYTHON } else { 'python' }
+                $launchArgs = @($ptyLauncher,$launcher,$optionPath,$fakeCli,$env:M04_REPO_ROOT)
+            }
+            foreach($arg in $launchArgs) { [void]$psi.ArgumentList.Add($arg) }
             $psi.UseShellExecute=$false; $psi.RedirectStandardOutput=$true; $psi.RedirectStandardError=$true
             $p=[Diagnostics.Process]::Start($psi)
             $stdout=$p.StandardOutput.ReadToEndAsync(); $stderr=$p.StandardError.ReadToEndAsync()
@@ -80,6 +122,8 @@ try {
                 $diagnosesAtSignal = 0
                 if($mode -eq 'worker-term') { & /bin/kill -TERM -- "-$($workerIds[0])" }
                 if($mode -eq 'dispatch-term') { & /bin/kill -TERM -- $p.Id }
+                if($mode -eq 'dispatch-hup') { & /bin/kill -HUP -- $p.Id }
+                if($mode -eq 'dispatch-int') { & /bin/kill -INT -- $p.Id }
                 if($mode -eq 'recovery-term') {
                     while((Get-Item $env:STOP_DIAGNOSES).Length -eq 0 -and -not $p.HasExited -and $watch.Elapsed.TotalSeconds -lt 15) { Start-Sleep -Milliseconds 25 }
                     StopCheck ((Get-Item $env:STOP_DIAGNOSES).Length -gt 0) "$name enters recovery before signal"
@@ -97,11 +141,15 @@ try {
                 $launchCount=@(Get-Content $env:STOP_LAUNCHES).Count
                 [IO.File]::WriteAllText((Join-Path $stopEvidence "$name.count"),[string]$launchCount)
                 Copy-Item $env:STOP_LAUNCHES (Join-Path $stopEvidence "$name.pids")
+                $targets = Get-Content -Raw ($env:STOP_LAUNCHES + '.fds') | ConvertFrom-Json
+                Copy-Item ($env:STOP_LAUNCHES + '.fds') (Join-Path $stopEvidence "$name.fds.json")
+                StopCheck ($targets.Count -eq 3 -and @($targets | Where-Object { $_ -match '/dev/pts/|pipe:|socket:' }).Count -eq 0) "$name all worker descriptors are regular files"
                 StopCheck ($p.ExitCode -ne 0) "$name exits nonzero"
                 StopCheck ($launchCount -eq $(if($mode -eq 'failure'){2}else{1})) "$name launch count $launchCount"
-                if($mode -in @('worker-term','dispatch-term','recovery-term')) {
-                    StopCheck ($r.execution_result -in @('stopped','terminated') -and (Get-DispatchValue $r 'termination_signal') -eq 'SIGTERM') "$name stop provenance"
-                    StopCheck (-not $r.diagnosis -and -not $r.backup_pick -and ($mode -eq 'recovery-term' -or (Get-Item $env:STOP_DIAGNOSES).Length -eq 0)) "$name skips further diagnosis and backup"
+                if($mode -in @('worker-term','dispatch-term','dispatch-hup','dispatch-int','pty-close','recovery-term')) {
+                    $expectedSignal = switch ($mode) { 'dispatch-hup' {'SIGHUP'} 'pty-close' {'SIGHUP'} 'dispatch-int' {'SIGINT'} default {'SIGTERM'} }
+                    StopCheck ($r.execution_result -in @('stopped','terminated') -and (Get-DispatchValue $r 'termination_signal') -eq $expectedSignal) "$name stop provenance"
+                    StopCheck (-not (Get-DispatchValue $r 'diagnosis') -and -not (Get-DispatchValue $r 'backup_pick') -and ($mode -eq 'recovery-term' -or (Get-Item $env:STOP_DIAGNOSES).Length -eq 0)) "$name skips further diagnosis and backup"
                     StopCheck ($afterSignal.Elapsed.TotalSeconds -lt 8) "$name finishes within eight seconds of signal"
                     if ($mode -eq 'recovery-term') { StopCheck ((Get-Item $env:STOP_DIAGNOSES).Length -eq $diagnosesAtSignal) "$name performs no diagnosis after signal" }
                 }
@@ -117,4 +165,4 @@ try {
     }
 } finally { [IO.File]::WriteAllText($fakeCli,$originalFake) }
 if($failures.Count) { throw "Intentional stop regressions: $($failures -join '; ')" }
-'SUMMARY: all ten real-wrapper stop/retry/timeout cases and two terminal fallback cases passed; mock vendors only'
+'SUMMARY: all sixteen real-wrapper stop/retry/timeout/PTY cases and two terminal fallback cases passed; mock vendors only'

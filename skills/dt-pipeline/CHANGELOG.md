@@ -1,5 +1,7 @@
 # dt-pipeline changelog
 
+- 0.2.4 (2026-11-29): Detach Linux dispatch worker streams from the caller terminal; promptly stamp HUP, INT and TERM while preserving terminal intentional stops and ordinary-failure retry.
+
 - 0.2.3 (2026-11-29): Treat model router signal stops as terminal without retry or fallback; correct shared dispatch ownership.
 
 - 0.2.2 (2026-11-23): Build-state template adds the required plain-English status_line field.

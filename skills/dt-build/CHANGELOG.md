@@ -1,5 +1,9 @@
 # dt-build — CHANGELOG
 
+## 2.71.12
+
+- Detach Linux dispatch worker streams from the caller terminal; promptly stamp HUP, INT and TERM while preserving terminal intentional stops and ordinary-failure retry.
+
 ## 2.71.11
 
 - Model router bench accepts only matching effort reassertions and explains unknown gates by cause.

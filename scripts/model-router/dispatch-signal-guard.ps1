@@ -1,30 +1,112 @@
-# SIGTERM receipt shared by dispatch and its wrappers. A receipt cancels the
+# Signal receipt shared by dispatch and its wrappers. A receipt cancels the
 # active worker and is terminal before diagnosis, retry or vendor fallback.
 if (-not ('DannySkills.DispatchSignalGuard' -as [type])) {
     Add-Type -TypeDefinition @'
 using System;
 using System.Runtime.InteropServices;
+using System.IO;
+using System.Text.Json.Nodes;
 namespace DannySkills {
     public static class DispatchSignalGuard {
-        static PosixSignalRegistration registration;
+        static PosixSignalRegistration[] registrations;
+        static readonly object gate = new object();
+        static string evidencePath;
         public static volatile string Signal;
         public static volatile string ReceivedUtc;
+        public static volatile string StampError;
+        // Only managed code runs on the signal callback thread: no PowerShell
+        // delegates/runspace access, outcome locks, console writes or worker waits.
+        static void Stamp() {
+            if (Signal == null || evidencePath == null) return;
+            for (int attempt = 0; attempt < 3; attempt++) {
+                string temporary = evidencePath + ".signal-" + Guid.NewGuid().ToString("N");
+                try {
+                    var record = JsonNode.Parse(File.ReadAllText(evidencePath)).AsObject();
+                    if ((string)record["execution_result"] != "terminated")
+                        record["worker_execution_result"] = record["execution_result"]?.DeepClone();
+                    record["execution_result"] = "terminated";
+                    record["termination_signal"] = Signal;
+                    record["termination_received_utc"] = ReceivedUtc;
+                    if (record["finished_utc"] == null) record["finished_utc"] = ReceivedUtc;
+                    File.WriteAllText(temporary, record.ToJsonString());
+                    File.Move(temporary, evidencePath, true);
+                    StampError = null;
+                    return;
+                } catch (Exception ex) { StampError = ex.Message; }
+                finally { try { File.Delete(temporary); } catch { } }
+                System.Threading.Thread.Sleep(10);
+            }
+        }
+        public static void SetEvidencePath(string path) {
+            lock (gate) { evidencePath = path; Stamp(); }
+        }
         public static void Register() {
-            if (registration != null) return;
-            registration = PosixSignalRegistration.Create(PosixSignal.SIGTERM, ctx => {
-                ctx.Cancel = true;
-                if (Signal == null) { ReceivedUtc = DateTimeOffset.UtcNow.ToString("o"); Signal = "SIGTERM"; }
-            });
+            lock (gate) {
+                if (registrations != null) return;
+                registrations = new PosixSignalRegistration[3];
+                var signals = new[] { PosixSignal.SIGHUP, PosixSignal.SIGINT, PosixSignal.SIGTERM };
+                for (int i = 0; i < signals.Length; i++) {
+                    var signal = signals[i];
+                    registrations[i] = PosixSignalRegistration.Create(signal, ctx => {
+                        ctx.Cancel = true;
+                        lock (gate) {
+                            if (Signal == null) {
+                                ReceivedUtc = DateTimeOffset.UtcNow.ToString("o");
+                                Signal = signal.ToString();
+                            }
+                            Stamp();
+                        }
+                    });
+                }
+            }
         }
     }
 }
 '@
 }
 
+function Set-DispatchSignalEvidencePath {
+    param([Parameter(Mandatory)][string]$Path)
+    if (-not $IsWindows -and -not $env:DT_DISPATCH_NO_SIGNAL_GUARD) {
+        [DannySkills.DispatchSignalGuard]::SetEvidencePath([IO.Path]::GetFullPath($Path))
+    }
+}
+
 function Register-DispatchSignalGuard {
     if ($IsWindows -or $env:DT_DISPATCH_NO_SIGNAL_GUARD) { return $false }
     [DannySkills.DispatchSignalGuard]::Register()
     return $true
+}
+
+# Linux file descriptors are installed by a tiny exec-only shell. Arguments are
+# positional (never interpolated shell code), including paths with metacharacters.
+# The shell starts with /dev/null stdin; the CLI consumes its prompt from a
+# private regular file, avoiding argv size limits and every caller-owned pipe.
+function Set-DispatchWorkerFileStdio {
+    param([Diagnostics.ProcessStartInfo]$StartInfo)
+    if (-not $IsLinux) { return $null }
+    $folder = Join-Path ([IO.Path]::GetTempPath()) ('dispatch-io-' + [guid]::NewGuid().ToString('N'))
+    [void][IO.Directory]::CreateDirectory($folder, [IO.UnixFileMode]448)
+    $io = [pscustomobject]@{ folder=$folder; prompt=(Join-Path $folder 'stdin'); stdout=(Join-Path $folder 'stdout'); stderr=(Join-Path $folder 'stderr') }
+    $program = $StartInfo.FileName
+    $arguments = @($StartInfo.ArgumentList)
+    $StartInfo.ArgumentList.Clear()
+    $StartInfo.FileName = '/bin/sh'
+    foreach ($argument in @('-c', 'exec 0</dev/null; input=$1; output=$2; error=$3; shift 3; exec "$@" <"$input" >"$output" 2>"$error"', 'dispatch-worker', $io.prompt, $io.stdout, $io.stderr, $program) + $arguments) {
+        [void]$StartInfo.ArgumentList.Add($argument)
+    }
+    $StartInfo.RedirectStandardInput = $false
+    $StartInfo.RedirectStandardOutput = $false
+    $StartInfo.RedirectStandardError = $false
+    $StartInfo.StandardInputEncoding = $null
+    $StartInfo.StandardOutputEncoding = $null
+    $StartInfo.StandardErrorEncoding = $null
+    return $io
+}
+
+function Write-DispatchWorkerPrompt {
+    param($Io, [string]$Prompt)
+    [IO.File]::WriteAllText($Io.prompt, $Prompt, [Text.UTF8Encoding]::new($false))
 }
 
 function Get-DispatchSignalReceipt {

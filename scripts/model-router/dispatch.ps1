@@ -80,6 +80,7 @@ function Invoke-RouterDispatch {
     $path = [IO.Path]::GetFullPath($Options['OutputPath']) + '.provenance.json'
     $initial = [pscustomobject]@{resolved_model=$pick.model; lane=$pick.vendor; effort=$pick.effort; difficulty=(Get-DispatchValue $pick 'difficulty'); job=(Get-DispatchValue $pick 'job'); selection_reason=$Options['SelectionReason']}
     Write-RouterDispatchEvidence -Path $path -Record $initial -Context $context -Phase started
+    Set-DispatchSignalEvidencePath -Path $path
     if ($pick.status -ne 'ok') {
         $initial | Add-Member -NotePropertyName router_status -NotePropertyValue 'wait'
         $initial | Add-Member -NotePropertyName router_reason -NotePropertyValue $pick.reason
@@ -165,8 +166,21 @@ if ($MyInvocation.InvocationName -ne '.') {
     $options = @{}; foreach ($key in $PSBoundParameters.Keys) { $options[$key] = $PSBoundParameters[$key] }
     # Wrappers observe this receipt while waiting and stop their owned worker.
     $null = Register-DispatchSignalGuard
-    $row = Invoke-RouterDispatch -Options $options
     $provenancePath = [IO.Path]::GetFullPath($OutputPath) + '.provenance.json'
+    try { $row = Invoke-RouterDispatch -Options $options }
+    finally {
+        # PowerShell also handles SIGINT by cancelling the active pipeline.
+        # Its finally blocks still run; normal statements after invocation may not.
+        $receipt = Get-DispatchSignalReceipt
+        if ($receipt) {
+            $null = Set-DispatchTerminatedEvidence -Path $provenancePath -Receipt $receipt
+            # SIGINT cancels the enclosing host pipeline too. A script-scoped
+            # exit can be swallowed by that cancellation (pwsh then returns 0).
+            # All wrapper/router finally blocks have completed at this point.
+            if ($receipt.signal -eq 'SIGINT') { [Environment]::Exit(130) }
+            exit 1
+        }
+    }
     $receipt = Get-DispatchSignalReceipt
     if ($receipt) {
         $stamped = Set-DispatchTerminatedEvidence -Path $provenancePath -Receipt $receipt
