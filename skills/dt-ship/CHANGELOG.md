@@ -1,5 +1,7 @@
 # dt-ship changelog
 
+- 0.6.0 (2026-12-03): Add explicit per-URL anonymous locked-page smoke policies with strict evidence validation and stock-driver forwarding.
+
 - 0.5.2 (2026-11-27): Complete chained audits and handoffs with automatic same-turn close-out unless a decision remains or Danny asked to stay open.
 
 - 0.5.1 (2026-11-27): Document existing pre-merge release-tip enforcement and prove a post-release review commit stops at the shipping gate before merge, push or deploy.

@@ -482,6 +482,39 @@ if (Test-Path -LiteralPath $configFile) {
 }
 $state.step_logs = $StepLogDir
 
+# Optional, exact-URL route policy. Validate the complete mapping before gate or
+# merge. The stock browser harness remains the policy implementation authority.
+$smokeRoutePolicies = @()
+if ($config -and $config.PSObject.Properties['smokeRoutePolicies']) {
+    if ($config.smokeRoutePolicies -isnot [array] -or (Get-Prop $config 'smokeRoutes') -isnot [array] -or
+        @($config.smokeRoutes | Where-Object { $_ -isnot [string] }).Count) {
+        Fail-Step 'config' 'smokeRoutePolicies and smokeRoutes must be arrays; smokeRoutes entries remain strings.'
+    }
+    $smokeRoutePolicies = $config.smokeRoutePolicies
+}
+$policyTargets = @()
+foreach ($policy in $smokeRoutePolicies) {
+    if ($null -eq $policy -or $policy -isnot [pscustomobject]) {
+        Fail-Step 'config' 'Route policy entries must be objects.'
+    }
+    $keys = @($policy.PSObject.Properties.Name | Sort-Object)
+    if (($keys -join ',') -cne 'kind,targetUrl' -or (Get-Prop $policy 'kind') -cne 'anonymous-locked-cc-v1') {
+        Fail-Step 'config' 'smokeRoutePolicies entries require exactly kind=anonymous-locked-cc-v1 and targetUrl.'
+    }
+    $target = Get-Prop $policy 'targetUrl'
+    $uri = $null
+    if ($target -isnot [string] -or -not [Uri]::TryCreate($target, [UriKind]::Absolute, [ref]$uri) -or
+        $uri.AbsoluteUri -cne $target -or $uri.UserInfo -or $uri.Query -or $uri.Fragment -or $uri.AbsolutePath -cne '/' -or
+        -not ($uri.Scheme -ceq 'https' -or ($uri.Scheme -ceq 'http' -and $uri.Host -ceq '127.0.0.1')) -or
+        $target.Contains('{') -or $uri.Host -cnotmatch '^[a-z0-9.-]+$') {
+        Fail-Step 'config' 'A route policy target must be an exact canonical HTTPS root (synthetic 127.0.0.1 HTTP allowed).'
+    }
+    if ($policyTargets -ccontains $target -or @(Get-Prop $config 'smokeRoutes' @()) -cnotcontains $target) {
+        Fail-Step 'config' 'Route policy targets must be unique and present verbatim in smokeRoutes.'
+    }
+    $policyTargets += $target
+}
+
 # --- Step: gate --------------------------------------------------------------
 
 $gateCommand = Get-Prop $config 'gateCommand'
@@ -775,7 +808,12 @@ if ($smokeRoutes.Count -eq 0) {
     $anySmokeFail = $false
     foreach ($route in $smokeRoutes) {
         $routeUrl = Expand-HostToken ([string]$route) $hostValue
-        $null = & node $smokeHarness --url $routeUrl 2>&1
+        $smokeArgs = @($smokeHarness, '--url', $routeUrl, '--out-dir', (Join-Path $StepLogDir 'smoke'))
+        $routePolicy = @($smokeRoutePolicies | Where-Object { $_.targetUrl -ceq $routeUrl })
+        if ($routePolicy.Count -eq 1) {
+            $smokeArgs += @('--route-policy-json', ($routePolicy[0] | ConvertTo-Json -Compress))
+        }
+        $null = & node @smokeArgs 2>&1
         $pass = ($LASTEXITCODE -eq 0)
         $state.smoke += [pscustomobject]@{ route = $routeUrl; pass = $pass }
         if (-not $pass) { $anySmokeFail = $true }

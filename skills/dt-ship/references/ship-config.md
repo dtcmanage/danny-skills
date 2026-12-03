@@ -13,11 +13,57 @@ Lives at the repo root: `<repo>\.ship.json`. Read from the branch being shipped 
 | `hostResolveCommand` | string | no | PowerShell command whose last output line is the current host (IP or DNS name). Its output replaces every `{HOST}` token in `deployCommand`, `prodCommitProbe`, and `smokeRoutes`. This is the fix for stale hardcoded VM IPs: resolve the address live at ship time, never bake it into config. Required if any value uses `{HOST}`. |
 | `gateCommand` | string | no | Build/tests command run inside the feature worktree BEFORE the merge. Nonzero exit = nothing merges. If absent, the model must run the gate by hand before invoking `ship.ps1`. |
 | `smokeHarnessPath` | string | no | Override for the smoke harness. Default: `D:\Claude\_Claude-Workspace\00_Resources\tools\browser-smoke\smoke.mjs`. |
+| `smokeRoutePolicies` | array of objects | no | Optional exact-URL anonymous lock policy entries; see below for the strict two-field schema and observation contract. Other routes retain strict defaults. |
 | `stepTimeouts` | object | no | Hard limits in whole seconds, keys `gate` and/or `deploy` only. A step that runs past its limit has its whole process tree killed and the ship fails at that step. **No defaults.** Set a limit only on a step that runs on every ship and whose runtime is known from the `timings` field of past runs; make it that runtime plus a few minutes (a 50-75 s step gets ~180-240 s, never 10 minutes). Leave unmeasured steps out. |
 | `timeoutAlertCommand` | string | no | PowerShell command run from the primary tree when a step hits its `stepTimeouts` limit, before the ship fails. Tokens: `{STEP}`, `{SECONDS}` (the limit), `{LOG}` (the step's stdout log). Use it to email the operator. Alert failures are ignored so they never mask the timeout. |
 | `scratch` | object | no | RAM scratch for the gate on the Linux session host: `{"mode": "auto"\|"ram"\|"disk", "capGb": N}`. The gate runs under `_system-tools/ram-scratch` (`exec --cap-gb N --mode M`), which points TMPDIR/TMP/TEMP at a per-run RAM folder when the shared budget and memory headroom allow, falls back to disk by itself, stops and reruns on disk a run that passes its cap (`auto`), and cleans up. **Absent means disk with no wrapper.** Opt in only for gates whose throwaway I/O (temp, test DBs, browser profiles) is measured to benefit; logs and evidence still go to disk. Policy: `00_Resources/ops-conventions.md` "RAM scratch (CT202)". dt-build's `record-gate.py` honours the same key. |
 
 All strings use plain ASCII quotes. `{HOST}` is the only substitution token in deploy/probe/smoke values; `{STEP}`, `{SECONDS}`, and `{LOG}` apply only to `timeoutAlertCommand`.
+
+## Optional per-URL anonymous lock policy
+
+`smokeRoutePolicies` is an optional array. Each entry has exactly two fields:
+
+```json
+{
+  "smokeRoutePolicies": [
+    {"kind":"anonymous-locked-cc-v1","targetUrl":"https://cc.example.test/"}
+  ]
+}
+```
+
+Targets must be unique and appear verbatim in the existing `smokeRoutes` string
+array. All routes are retained and executed. The driver forwards the matching
+entry using the stock harness's `--route-policy-json` interface; all other URLs
+remain strict. Targets are canonical HTTPS roots without credentials, query,
+fragment, wildcard or `{HOST}`. Literal 127.0.0.1 HTTP roots support local tests.
+Unknown fields/kinds and malformed arrays fail before gate/merge. Runs without
+this property retain strict behavior. Screenshots use the driver's per-run
+`step_logs/smoke` directory.
+
+The harness validates the full observation contract: original source-defined
+same-origin GET denials, signed-out/enforced/untrusted auth state, visible lock
+dialog and hidden/inert/aria-hidden protected app. It preserves every console
+error and pairs only native resource 401 errors to actual original denials. At
+most two missing unique original denial bodies may receive one independent
+same-context read-only denial GET each, bracketed by separate public auth-state
+checks. Available wrong bodies and other fatal observations send no denial
+probes. The fixed missing-URL plan never expands for late arrivals; final original
+rows must reconcile with successful unique probes and the same two-URL cap.
+Original UNAVAILABLE bodies remain unknown historical bytes. Independent probes
+prove current denial only; an available wrong body fails with no fallback.
+Wrong-status bodies are NOT_READ; cookie diagnostics contain redacted metadata.
+Successful nonpublic data responses and visible app text outside the source
+hidden boundary fail. Public static bootstrap still follows source exemptions.
+Context closure has a deadline and cannot block independent browser closure;
+cleanup errors remain failures. Success verifies the anonymous locked surface; authenticated unlock is
+untested. Hidden/inert/aria-hidden containers do not exempt visible, nonzero-rect
+descendants, including canvas; unknown paint is no exemption. DOM diagnostics
+are result instrumentation only. A current application negative alone does not
+prove tool failure: local positives/negatives may qualify the shared tool while
+the frozen application case remains rejected, with no public positive or
+authenticated unlock claim. See the maintained browser-smoke README for exact paths, body rules,
+timeouts and provenance. No global ignore or authentication option is added.
 
 ## Step output and timings
 
