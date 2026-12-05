@@ -1,5 +1,9 @@
 # dt-build — CHANGELOG
 
+## 2.72.1
+
+- Keep milestone gate guidance within the unchanged skill word budget and finalize the reviewed release contract
+
 ## 2.72.0
 
 - Add explicitly selected committed milestone gate configurations with scope and config identity while preserving final release binding
