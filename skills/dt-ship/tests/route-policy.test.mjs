@@ -24,8 +24,8 @@ const pins = [
 async function assertPins() {
   for (const [file, sha] of pins) assert.equal(crypto.createHash('sha256').update(await fs.readFile(file)).digest('hex'), sha, file);
 }
-async function driverFixture() {
-  const locked = await fixture();
+async function driverFixture(targetPath = '/') {
+  const locked = await fixture({ targetPath });
   const strict = await fixture({ plain: true });
   return { ...locked, strictOrigin: strict.origin, strictRequests: strict.requests, async close() {
     await locked.close(); await strict.close();
@@ -164,5 +164,50 @@ test('DR05 explicit outer pwsh cancellation reaps recorded real detached Chromiu
     // Both separately owned HTTP fixtures remain usable until their own finally.
     const response = await fetch(f.strictOrigin + '/health');
     assert.equal(response.status,200);
+  } finally { await f.close(); }
+});
+
+for (const targetPath of ['/d/', '/p/']) {
+  test(`DR06 stock driver forwards exact ${targetPath} policy through closed native dispatch`, async () => {
+    await fs.mkdir(path.join(owner, 'runtime'), { recursive: true });
+    const f = await driverFixture(targetPath);
+    try {
+      const r = await invoke(candidate, p => ({ smokeRoutePolicies: [p] }), f, 'platform-' + targetPath[1]);
+      assert.equal(r.code, 0, r.stderr + r.stdout);
+      assert.deepEqual(r.summary.smoke.map(x => x.route), r.routes);
+      assert.equal(r.harnessRows.length, 6);
+      assert(r.summary.smoke.every(x => x.pass));
+      const calls = r.native.filter(x => x.tool === 'node' && x.args.includes('--route-policy-json'));
+      assert.equal(calls.length, 1);
+      assert.equal(calls[0].args[2], f.url);
+      assert.deepEqual(JSON.parse(calls[0].args.at(-1)), { kind: 'anonymous-locked-cc-v1', targetUrl: f.url });
+      const locked = JSON.parse(r.harnessRows.find(x => x.route === f.url).stdout);
+      assert.equal(locked.policyEvidence.originalLockedDOM.composite, true);
+      assert(locked.policyEvidence.originalResponses.some(x => x.status === 401));
+      assert(r.harnessRows.filter(x => x.route !== f.url).every(x => JSON.parse(x.stdout).policyEvidence === undefined));
+    } finally { await f.close(); }
+  });
+}
+
+test('DR07 nonliteral targets reject at config even when listed verbatim in smokeRoutes', async () => {
+  await fs.mkdir(path.join(owner, 'runtime'), { recursive: true });
+  const f = await driverFixture();
+  try {
+    for (const suffix of ['d', 'p', 'D/', 'P/', 'd/Child', 'p/Child', 'd/child', 'p/child',
+      '/', 'd//', 'p//', '%64/', '%70/', 'd%2f', 'p%2F', 'd/../p/', 'd/*', 'p/*', 'd/?q=1', 'p/#x']) {
+      const r = await invoke(candidate, (p, routes) => {
+        const targetUrl = p.targetUrl + suffix;
+        return { smokeRoutes: [...routes, targetUrl], smokeRoutePolicies: [{ ...p, targetUrl }] };
+      }, f, 'nonliteral-target');
+      assert.equal(r.code, 1, suffix + r.stdout);
+      assert.equal(r.summary.failed_step, 'config');
+      assert.equal(r.harnessRows.length, 0);
+      assert(r.native.every(x => x.tool === 'git'));
+    }
+    for (const targetUrl of [f.origin.replace('http://', 'http://u:p@') + '/d/', f.origin + '/d/']) {
+      const r = await invoke(candidate, p => ({ smokeRoutePolicies: [{ ...p, targetUrl }] }), f, 'credentials-or-unlisted');
+      assert.equal(r.code, 1); assert.equal(r.summary.failed_step, 'config');
+      assert.equal(r.harnessRows.length, 0); assert(r.native.every(x => x.tool === 'git'));
+    }
   } finally { await f.close(); }
 });

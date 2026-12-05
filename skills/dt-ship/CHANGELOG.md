@@ -1,5 +1,7 @@
 # dt-ship changelog
 
+- 0.6.1 (2026-12-05): Accept exact desktop and phone anonymous-lock smoke targets while preserving strict final URL and security checks.
+
 - 0.6.0 (2026-12-03): Add explicit per-URL anonymous locked-page smoke policies with strict evidence validation and stock-driver forwarding.
 
 - 0.5.2 (2026-11-27): Complete chained audits and handoffs with automatic same-turn close-out unless a decision remains or Danny asked to stay open.

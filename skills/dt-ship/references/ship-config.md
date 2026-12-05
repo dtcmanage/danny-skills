@@ -35,8 +35,11 @@ All strings use plain ASCII quotes. `{HOST}` is the only substitution token in d
 Targets must be unique and appear verbatim in the existing `smokeRoutes` string
 array. All routes are retained and executed. The driver forwards the matching
 entry using the stock harness's `--route-policy-json` interface; all other URLs
-remain strict. Targets are canonical HTTPS roots without credentials, query,
-fragment, wildcard or `{HOST}`. Literal 127.0.0.1 HTTP roots support local tests.
+remain strict. Targets are canonical HTTPS URLs with exactly the literal path
+`/`, `/d/`, or `/p/`, without credentials, query, fragment, wildcard or `{HOST}`.
+Literal 127.0.0.1 HTTP URLs with the same three paths support local tests.
+The requested URL and final page URL must each equal `targetUrl` exactly;
+redirecting to another allowed path still fails.
 Unknown fields/kinds and malformed arrays fail before gate/merge. Runs without
 this property retain strict behavior. Screenshots use the driver's per-run
 `step_logs/smoke` directory.

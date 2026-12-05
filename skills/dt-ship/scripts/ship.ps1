@@ -504,10 +504,10 @@ foreach ($policy in $smokeRoutePolicies) {
     $target = Get-Prop $policy 'targetUrl'
     $uri = $null
     if ($target -isnot [string] -or -not [Uri]::TryCreate($target, [UriKind]::Absolute, [ref]$uri) -or
-        $uri.AbsoluteUri -cne $target -or $uri.UserInfo -or $uri.Query -or $uri.Fragment -or $uri.AbsolutePath -cne '/' -or
+        $uri.AbsoluteUri -cne $target -or $uri.UserInfo -or $uri.Query -or $uri.Fragment -or $uri.AbsolutePath -cnotin @('/', '/d/', '/p/') -or
         -not ($uri.Scheme -ceq 'https' -or ($uri.Scheme -ceq 'http' -and $uri.Host -ceq '127.0.0.1')) -or
         $target.Contains('{') -or $uri.Host -cnotmatch '^[a-z0-9.-]+$') {
-        Fail-Step 'config' 'A route policy target must be an exact canonical HTTPS root (synthetic 127.0.0.1 HTTP allowed).'
+        Fail-Step 'config' 'A route policy target must be an exact canonical HTTPS URL with path /, /d/, or /p/ (synthetic 127.0.0.1 HTTP allowed).'
     }
     if ($policyTargets -ccontains $target -or @(Get-Prop $config 'smokeRoutes' @()) -cnotcontains $target) {
         Fail-Step 'config' 'Route policy targets must be unique and present verbatim in smokeRoutes.'
