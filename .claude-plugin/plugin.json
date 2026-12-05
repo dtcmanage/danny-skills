@@ -1,6 +1,6 @@
 {
   "name": "danny-skills",
-  "version": "1.4.29",
+  "version": "1.4.30",
   "description": "Personal skill pack. Pipeline: dt-plan -> dt-visualize-plan -> optional dt-prototype -> dt-review -> dt-roadmap -> dt-build, with dt-visualize-design rendering finalized designs. Authoring: dt-tune (approval-gated SKILL.md amendments). Session hygiene: dt-session-audit (autonomous end-of-session capture across CLAUDE.md / MEMORY.md / CONTEXT.md / glossary.md), dt-memory-hygiene (periodic bloat cleanup), dt-handoff (single-use session continuity). Writing: dt-writing-draft and dt-writing-edit (sourced drafting and editing for letters, papers, copy). Visual: dt-image-gen (raster image generation via Codex's built-in gpt-image-2 engine, no API key). Git: start-work (tier-classified branch/worktree setup), git-sync-features, git-merge-feature (trunk-based feature workflow shared with Codex).",
   "author": {
     "name": "Danny Thai",
@@ -26,6 +26,7 @@
   ],
   "metadata": {
     "changelog": [
+      "1.4.30 dt-build 2.72.0 adds pinned milestone gate coverage, immutable design addendum intake, and strict final release separation",
       "1.4.29 dt-ship 0.6.0: add explicit per-URL anonymous locked-page smoke policy forwarding and fail-closed configuration validation.",
       "1.4.28 start-work 0.1.6: preserve the primary checkout during heavy worktree setup and cover remote, existing-branch, no-origin and primary-tier regressions.",
       "1.4.27 1.4.27 model router: dispatch outcome sync appends one row under the lock with the 30 s wait instead of rewriting the ledger in 5 s; update-outcomes merges append-only dispatch snapshots; ledger writer, cost report and bench outcome reader keep the last row per key; version policy: register outcome reader test ownership; dt-build 2.71.16, dt-review 1.19.14, dt-image-gen 0.4.14, dt-writing-draft 0.3.16, dt-writing-edit 0.4.16.",

@@ -5,30 +5,59 @@
 ## Exact gate command at every milestone
 
 At intake, including auto-generated roadmaps and resumes, require `## Milestone gate commands` in the
-roadmap: one fenced JSON object keyed by milestone-id, each with one nonempty `gateCommand` and its
-release ship configuration path. If no ship configuration exists, record that absence and use the
-explicit final gate command agreed in the design. Missing or ambiguous entries block intake; repair
-the roadmap before build setup. This requirement applies to every milestone, not just cutovers.
+roadmap: one fenced JSON object keyed by milestone-id, each with one nonempty exact `gateCommand`
+and its configuration path. Default preexisting roadmaps retain the final release gate at every
+milestone: omit `gateConfig`, use `scope: "release"` (also the default when absent), and bind the
+command to root `.ship.json`. If no ship configuration exists, record that absence and use the
+explicit final gate command agreed in the design. Missing or ambiguous entries block intake.
 
-Before each milestone acceptance, read that milestone's recorded `gateCommand` and its source ship
-configuration, including a scope-specific release file when selected by the design. Compare it with
-the final gate's actual command. A mismatch blocks acceptance until the roadmap and source agree.
-Do not reconstruct the command from remembered test names or run a subset in its place: `npm test`
-must remain `npm test` when it also runs button/contract checks; direct `vitest` is not equivalent.
+A design and roadmap may explicitly select complete milestone acceptance coverage separately from
+release coverage. Only that selection uses `scope: "milestone"` and `gateConfig`, a literal
+repository-relative JSON file. Record the exact command in both the roadmap and that file; neither
+may infer an opt-out from a failed release gate. For an immutable approved design, follow the bounded
+append-only addendum intake in `shared-input-routing.md`; preserve the original design and its SHA.
+Example roadmap entry (the command here is illustrative):
 
-Run the exact recorded command through the existing `record-gate.py` producer below as a tracked
-milestone gate job, using `--scope "release"` for the same coverage contract as the final gate and
-`--output "<run-folder>/milestones/<mid>/milestone-gate.json"`. Pass the actual milestone candidate
-worktree, its committed SHA and all gate implementation/suite-map dependencies under the producer's
-normal clean-tree contract. This runner preserves the command verbatim, including conditionals and
-exit handling; do not substitute a normalized command from another acceptance runner. Read its exit
-status, saved output and record. Require `gate.result: PASS`, integer-zero exit, matching current SHA,
-and the exact recorded command before the ordinary milestone acceptance check can pass. Save that
-evidence in the milestone acceptance row. Additional targeted verification does not replace this gate.
+```json
+{"M01": {"scope": "milestone", "gateConfig": "gates/milestone.json", "gateCommand": "python3 gates/milestone.py; exit $LASTEXITCODE"}}
+```
 
-If commands, ship configuration or candidate code change, rerun the milestone gate before accepting.
-The exact final gate still runs on the final candidate; a final-only PASS cannot retroactively supply
-missing milestone evidence. Auto-generation and resume never waive the per-milestone requirement.
+The selected `gates/milestone.json` must contain a strict JSON object with `"scope": "milestone"`
+and the identical nonempty `gateCommand`. Duplicate keys, non-JSON constants, malformed JSON and
+other scopes are refused. The file must be tracked and committed at the clean candidate, contained
+in the repo, regular and free of symlinks in every path component. Absolute paths, empty/dot/dotdot
+components, backslashes and colons are refused. Missing, untracked, staged, changed or uncommitted
+selection fails before execution; declaring another arbitrary command does not authorize execution.
+The approved design/addendum and roadmap remain the authority for choosing this contract.
+
+Before each acceptance, compare the milestone's scope, config path/hash and exact command against
+its approved design/addendum and current committed config. The default command must still equal the
+normal final ship gate. For explicit milestone selection compare against its selected config instead;
+that command may differ from the final release command. Include root `.ship.json`, the selected
+config and all transitive gate/suite dependencies. Do not reconstruct the command from test names or
+replace it with a subset. A scope/config mismatch blocks acceptance until the contracts agree.
+
+Run the exact command through `record-gate.py` below as a tracked milestone gate job, with the actual
+candidate worktree and `--output "<run-folder>/milestones/<mid>/milestone-gate.json"`. Default coverage
+uses `--scope "release"` without `--gate-config`. Explicit milestone coverage uses
+`--scope "milestone" --gate-config "gates/milestone.json"`. Read its exit status, saved log and record.
+Require `gate.result: PASS`, integer-zero exit, current committed SHA, exact scope/command and selected
+config identity before the ordinary milestone acceptance check can pass. Save the record path and
+identity in the milestone acceptance evidence. All verification, independent module/isolated migration
+acceptance, artifact, verifier and downgrade-language rules still apply.
+
+A milestone PASS means all DECLARED milestone build coverage actually passed. It makes no production
+release parity or readiness claim. Dependents continue only after that actual PASS; a failing or unrun
+gate cannot be relabeled pending or PASS. If command, config or candidate code changes, rerun before
+acceptance. A final-only PASS cannot retroactively supply missing milestone evidence.
+
+Selected milestone configs cannot override the final gate. Final integration MUST use exact
+`--scope "release"`, omit `--gate-config`, and run the unchanged normal root `.ship.json` full release
+`gateCommand` on the final committed SHA, with integer-zero exit. For a migration design reserving
+live changes until M07 rehearsal, require that rehearsal PASS and a separate specific live-migration
+grant before live changes; the full normal release gate must actually pass before M08 acceptance,
+COMPLETE, merge or deploy. This tool contract grants no live-write permission and moves no parity
+check. Auto-generation and resume waive none of these obligations.
 
 ## Executable final-integration path
 
@@ -68,7 +97,8 @@ python3 "<danny-skills>/skills/dt-build/scripts/resolve-gate-scope.py" \
   --record "<run-folder>/final-integration.json"
 ```
 
-`--command` must preserve `.ship.json`'s exact `gateCommand` when declared; otherwise explicitly
+`--gate-config` is optional on both CLIs and Python APIs, and allowed only with exact
+`--scope "milestone"`. Without it, `--command` must preserve `.ship.json`'s exact `gateCommand` when declared; otherwise explicitly
 supply the roadmap's exact named gate and record the absence of a configured ship gate. `--scope`
 names the coverage contract, e.g. `release`; unit-only evidence cannot replace release checks.
 Repeat `--contract-path` for all transitive gate implementation, suite-map and configuration
@@ -84,7 +114,8 @@ It captures HEAD, committed tree and porcelain status before execution and again
 It snapshots each declared dependency's committed tree entries (names, modes and object hashes)
 from the actual candidate before execution, never retrospectively infers what was tested. The
 `gate` contains `sha`, `tree_hash`, exact `command`, `scope`, normalized `contract_paths`,
-`contract_snapshot`, `before`/`after` (`sha`, `tree_hash`, `status`), `clean`, `result`, `exit_code`
+`contract_snapshot`, `gate_config` (null for default binding, otherwise exact `path` and raw-file
+`sha256`), `before`/`after` (`sha`, `tree_hash`, `status`), `clean`, `result`, `exit_code`
 and `log_path`. The combined stdout/stderr log is beside the record as `final-integration.gate.log`.
 
 Outputs must be external to the candidate repository or ignored within it. In particular, require
@@ -101,9 +132,12 @@ must separately be PASS for reuse: a successful gate never overwrites a blocked 
 Retain required checks, normal gate output, approvals and final gate on the final committed SHA.
 
 The resolver verifies full immutable SHA, matching committed tree and before/after clean snapshots,
-PASS/integer-zero exit, dependency snapshot, exact command/scope/path set, ancestry and unchanged
+PASS/integer-zero exit, dependency snapshot, exact command/scope/config identity/path set, ancestry and unchanged
 gate dependencies through the current working snapshot. Missing/legacy/malformed/incompatible
-records require full tests. A failure at the same SHA/command/scope/paths overrides a conflicting
+records require full tests. Legacy evidence lacking `gate_config` can serve only the unchanged default
+binding; it cannot authorize selected coverage. Different config paths cannot share evidence even with
+identical commands or bytes; milestone evidence cannot satisfy release. A failure at the same
+SHA/command/scope/config/paths overrides a conflicting
 success. A later failed candidate can use an earlier valid ancestor only with the whole later diff.
 Records are trusted local evidence, not signed proof of execution.
 
@@ -111,7 +145,7 @@ Records are trusted local evidence, not signed proof of execution.
 
 Choose the valid ancestor with the fewest commits reachable from HEAD but not that SHA; ties use SHA
 then record path. Return `candidate_sha`, `gate_scope_base` (`sha`, `record_path`, `reason`),
-`changed_paths`, `full_test`, `already_gated` and rejected-record reasons. The delta includes committed,
+`changed_paths`, `full_test`, `already_gated`, `scope`, `gate_config` and rejected-record reasons. The delta includes committed,
 staged, unstaged, deleted, renamed and untracked paths. The resolver changes no working files/index.
 
 **Current-HEAD PASS with an empty delta is evidence to validate, never an implicit zero-suite final

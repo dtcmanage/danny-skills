@@ -1,5 +1,9 @@
 # dt-build — CHANGELOG
 
+## 2.72.0
+
+- Add explicitly selected committed milestone gate configurations with scope and config identity while preserving final release binding
+
 ## 2.71.16
 
 - Model router outcome sync now appends one row under the lock (30 s wait); update-outcomes merges append-only snapshots and ledger readers keep the last row per key.

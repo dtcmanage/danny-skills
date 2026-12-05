@@ -101,10 +101,13 @@ def atomic_record(path: Path, record: dict) -> None:
 
 
 def run_gate(repo: Path, command: str, scope: str, contracts: list[str],
-             output: Path, records: list[Path] | None = None) -> dict:
+             output: Path, records: list[Path] | None = None,
+             gate_config: str | None = None) -> dict:
     repo = Path(SCOPE.git(repo, "rev-parse", "--show-toplevel").decode().strip()).resolve()
     contracts = SCOPE.contract_paths(contracts)
-    SCOPE.check_command(repo, command, scope)
+    identity = SCOPE.check_command(repo, command, scope, gate_config)
+    if gate_config is not None:
+        contracts = SCOPE.contract_paths([*contracts, gate_config])
     output = safe_output(repo, output)
     log = safe_output(repo, output.with_suffix(".gate.log"))
     targets = active_targets(repo, output, log)
@@ -115,11 +118,11 @@ def run_gate(repo: Path, command: str, scope: str, contracts: list[str],
     if before["status"]:
         raise ValueError("Gate requires a clean committed candidate")
     dependencies = SCOPE.dependency_snapshot(repo, before["sha"], contracts)
-    selection = SCOPE.resolve_scope(repo, command, scope, contracts, [*(records or []), output])
+    selection = SCOPE.resolve_scope(repo, command, scope, contracts, [*(records or []), output], gate_config)
     if SCOPE.snapshot(repo) != before:
         raise ValueError("Candidate changed before gate execution")
     gate = dict(sha=before["sha"], tree_hash=before["tree_hash"], command=command,
-                scope=scope, contract_paths=contracts, contract_snapshot=dependencies,
+                scope=scope, gate_config=identity, contract_paths=contracts, contract_snapshot=dependencies,
                 before=before, after=None, clean=False, result="FAIL", exit_code=None,
                 log_path=str(log))
     record.update(gate=gate, gate_scope=selection)
@@ -140,6 +143,11 @@ def run_gate(repo: Path, command: str, scope: str, contracts: list[str],
     finally:
         gate["after"] = SCOPE.snapshot(repo)
         gate["clean"] = gate["after"] == before
+        if gate_config is not None:
+            try:
+                gate["clean"] = gate["clean"] and SCOPE.check_command(repo, command, scope, gate_config) == identity
+            except (ValueError, OSError, subprocess.CalledProcessError):
+                gate["clean"] = False
         gate["result"] = "PASS" if gate["clean"] and gate["exit_code"] == 0 else "FAIL"
         # Recheck destinations in case the gate changed ignore rules or links.
         safe_output(repo, output)
@@ -152,13 +160,14 @@ def main() -> None:
     parser.add_argument("--working-tree", type=Path, required=True)
     parser.add_argument("--command", required=True)
     parser.add_argument("--scope", required=True)
+    parser.add_argument("--gate-config", help="Committed repo-relative JSON; exact milestone scope only")
     parser.add_argument("--contract-path", action="append", required=True)
     parser.add_argument("--record", type=Path, action="append", default=[])
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     try:
         record = run_gate(args.working_tree, args.command, args.scope, args.contract_path,
-                          args.output, args.record)
+                          args.output, args.record, args.gate_config)
     except (ValueError, OSError, subprocess.CalledProcessError) as exc:
         parser.exit(1, f"GATE_RECORD_ERROR: {exc}\n")
     print(json.dumps({"record_path": str(args.output), "gate": record["gate"]}))

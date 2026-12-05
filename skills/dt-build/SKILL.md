@@ -6,7 +6,7 @@ user-invocable: true
 allowed-tools: "Bash(git:*) Bash(codex:*) Bash(pwsh:*) Read Write Edit AskUserQuestion"
 compatibility: "Cowork, Claude Code CLI, or Codex CLI (Codex is the most-used orchestrator in practice; its stage-2 hardening is not built); requires danny-skills repo present."
 metadata:
-  version: 2.71.16
+  version: 2.72.0
   changelog: "Changelog moved to CHANGELOG.md (this skill folder); historical entries live there verbatim, newest first."
 ---
 
@@ -129,6 +129,10 @@ Run `pwsh -NoProfile -File "<skill>/scripts/collect-usage.ps1" -Quiet` at intake
 2.6 Validate the roadmap contract before any build setup:
 - Run `<danny-skills>/skills/dt-roadmap/scripts/roadmap-validator.ps1 -RoadmapPath <roadmap> -SchemaPath <repo>/skills/dt-roadmap/references/roadmap-schema.md`.
 - Fail closed on coverage or other validator errors; follow `references/fidelity-gates.md` for samples, client briefs and go-live checklists.
+- Apply `references/gate-scope.md` at intake/contract revision: default milestones keep the normal root
+  `.ship.json` release gate. Separate milestone coverage requires explicit approved scope/config/exact
+  command per milestone. For an immutable design, bind the append-only contract addendum, approval
+  provenance and source/config hashes per `references/shared-input-routing.md` before setup; no implicit opt-out.
 
 2.7 Preflight named dependencies before consuming any implementation attempt:
 - Run the roadmap's environment, API, database, browser, credential-source, and toolchain probes against the
@@ -198,7 +202,7 @@ until its rehearsal milestone has a current PASS; preserve this gate in worker b
   the milestone's named artifacts and stated scope as an out-of-scope finding — unrequested work is a defect.
   Every finding carries a type (`app-bug`, `test-env`, `docs`, `design-gap`) and severity; fix them per
   `references/review-fix-loop.md`: one bundled fix per round, targeted tests, a verifier that reads only the fix diff.
-- e. **Run acceptance.** Apply `references/gate-scope.md`, "Exact gate command at every milestone," then `<skill>/scripts/verify-milestone-acceptance.ps1 -RoadmapPath <r> -MilestoneId <mid> -WorkingTree <wt> -RunFolder <run-folder> -RunTests -Json`. Both must PASS; otherwise BLOCKED, with dependents stopped. Preserve each check's default-branch baseline evidence and explicit identical-failure note; an evidenced baseline floor needs no director downgrade.
+- e. **Run acceptance.** Apply `references/gate-scope.md`, "Exact gate command at every milestone," then `<skill>/scripts/verify-milestone-acceptance.ps1 -RoadmapPath <r> -MilestoneId <mid> -WorkingTree <wt> -RunFolder <run-folder> -RunTests -Json`. Both must PASS; otherwise BLOCKED, with dependents stopped. An explicitly selected milestone PASS attests complete declared build coverage, including independent module/isolated migration acceptance; it makes no production release parity/readiness claim. Retain exact scope/config identity with its gate evidence. Preserve each check's default-branch baseline evidence and explicit identical-failure note; an evidenced baseline floor needs no director downgrade.
   Run each pass to the end past failures; fix everything in one bundled fix and rerun the failed and touched checks until clean (`references/review-fix-loop.md`).
   A milestone that depends on the real target host (tmux, OS paths, systemd, deploy config) includes a short end-to-end smoke on that host here, added if the roadmap lacks it (`references/review-fix-loop.md` section 6).
 - f. **Run the downgrade-language scan.** `<skill>/scripts/check-downgrade-language.ps1 -Path <run-folder>/milestones/<mid> -Recurse -Json` — must return exit 0. Any unapproved match is a blocker unless Danny adds `downgrade_approved_by: danny` with a short rationale to the milestone's `build-decision-log` entry.
@@ -227,7 +231,11 @@ until its rehearsal milestone has a current PASS; preserve this gate in worker b
 - Run a final integrated baseline/E2E rehearsal on the final integration-branch SHA, including design-required
   live checks. If that branch's `.ship.json` has a `gateCommand`, run that exact command as a tracked job
   on a clean checkout of that SHA through `<skill>/scripts/record-gate.py`, using the executable command in
-  `<danny-skills>/skills/dt-build/references/gate-scope.md`. The producer calls `resolve-gate-scope.py`,
+  `<danny-skills>/skills/dt-build/references/gate-scope.md`, with exact `--scope "release"` and no
+  `--gate-config`. Selected milestone evidence cannot satisfy final release. Preserve design-required
+  rehearsal and a separate specific live-migration grant before live writes; require the unchanged full
+  root ship gate on the final SHA before release milestone acceptance, COMPLETE, merge or deploy.
+  The producer calls `resolve-gate-scope.py`,
   runs the exact gate, and atomically records actual before/after and dependency evidence in
   `final-integration.json`, preserving other integration fields. Read saved gate output and job status.
   A current-HEAD PASS/empty delta still requires full final checks; it never means run zero suites.

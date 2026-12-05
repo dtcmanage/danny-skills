@@ -20,6 +20,12 @@ For each milestone in the roadmap, in DAG order with load-bearing milestones fir
    - If a check names a `pytest` command, that exact command must run and exit 0.
    - If a check names a script, that script must run and produce its named output artifact.
    - Every check must pass on its own merits. A milestone with three checks where two pass and one fails is `BLOCKED`, not `PASS`.
+   - Also run the exact gate declared per milestone in `gate-scope.md`: default root ship release
+     coverage, or explicitly approved `milestone` scope with its committed `--gate-config`. Require
+     actual PASS/integer-zero exit on the current SHA and retain scope/config path/hash evidence.
+     Selected milestone PASS means complete declared build coverage, including independent module
+     and isolated migration acceptance, with every existing artifact/verifier rule. It makes no
+     production release parity/readiness claim. Never relabel a failing or unrun gate pending/PASS.
 5. **Run the deterministic gates** (in this order):
    - `<skill>/scripts/verify-milestone-acceptance.ps1` — pools **every** verification-manifest row whose `milestone-id` matches the requested milestone, confirms every artifact named across all of those checks exists in the working tree, and (with `-RunTests`) runs every named test command and folds every exit code into the verdict. JSON output exposes a `verification_checks` array with per-check `check_id`, `procedure_text`, `artifacts_named`, `artifacts_missing`, `commands_named`, `command_results`, and `blockers`; top-level `status` is the rolled-up view and is `PASS` only when every check's blockers are empty.
    - `<skill>/scripts/check-downgrade-language.ps1` — scans the milestone's commit message, build-decision-log entry, and any per-chunk Codex output for banned phrases (see below).
@@ -195,6 +201,11 @@ human/root remediation, a fresh independent PASS may resume dependent milestones
 automatic agent earned a third attempt; record the remediation and category in the decision log.
 
 Final integration must pass the integration branch's `.ship.json` `gateCommand`, when present, on the final SHA before COMPLETE; record evidence per SKILL.md step 6.5.
+Use exact `--scope "release"` without `--gate-config`; a selected milestone config or record cannot
+override or satisfy that full normal gate. Preserve design-required rehearsal and separate specific
+live-migration authorization before live changes. In an M07-rehearsal/M08-release design, require the
+unchanged full root ship gate to exit zero on the final SHA before M08 acceptance, COMPLETE, merge
+or deploy. Dependents still require actual PASS of each declared milestone contract.
 
 ### Default implementation loop limit
 

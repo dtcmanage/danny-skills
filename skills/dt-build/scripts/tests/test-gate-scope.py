@@ -10,21 +10,89 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 SCRIPT = Path(__file__).resolve().parents[1] / "resolve-gate-scope.py"
 PRODUCER = SCRIPT.with_name("record-gate.py")
 SPEC = importlib.util.spec_from_file_location("gate_scope", SCRIPT)
 MODULE = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(MODULE)
-COMMAND = "python3 gate.py; exit $LASTEXITCODE"
+PYTHON = str(Path(sys.executable).resolve())
+
+
+def pinned_executable(name: str) -> Path:
+    found = shutil.which(name)
+    if found is None:
+        raise ValueError(f"Required maintained executable unavailable: {name}")
+    executable = Path(found).resolve(strict=True)
+    if not executable.is_file() or not os.access(executable, os.X_OK):
+        raise ValueError(f"Required pinned executable not executable: {executable}")
+    return executable
+
+
+# Resolve once, before setUp replaces PATH; never search the inherited PATH again.
+GIT = pinned_executable("git")
+PWSH = pinned_executable("pwsh")
+COMMAND = "& '" + PYTHON.replace("'", "''") + "' gate.py; exit $LASTEXITCODE"
 CONTRACTS = ["gate.py", "suites.json"]
+
+
+def fixture_root() -> Path:
+    home = Path.home().absolute()
+    cache = home / ".cache"
+    root = Path(os.environ.get("DT_GATE_TEST_SCRATCH") or
+                cache / "danny-skills-tests" / "gate-scope").absolute()
+    parts = [root, *root.parents]
+    if (".." in root.parts or not root.is_relative_to(cache) or
+            any(part.is_symlink() for part in parts)):
+        raise ValueError("Gate test scratch must be a contained non-symlink cache root")
+    # Check all existing home/cache components before mkdir or test mutations.
+    for part in parts:
+        if part.is_relative_to(home) and part.exists():
+            if not part.is_dir() or (hasattr(os, "getuid") and part.stat().st_uid != os.getuid()):
+                raise ValueError(f"Gate test scratch must be an owned directory: {part}")
+    root.mkdir(parents=True, exist_ok=True)
+    return root
 
 
 class GateScopeTests(unittest.TestCase):
     def setUp(self) -> None:
-        self.temp = tempfile.TemporaryDirectory(prefix="gate scope ")
+        # The stock gate needs no override; explicit parent roots stay supported.
+        # Neither path falls back to OS-temp, user configuration or services.
+        root = fixture_root()
+        for executable in (Path(PYTHON), GIT, PWSH):
+            if not executable.is_file() or not os.access(executable, os.X_OK):
+                raise ValueError(f"Required pinned executable missing: {executable}")
+        self.temp = tempfile.TemporaryDirectory(prefix="gate scope ", dir=root)
         self.addCleanup(self.temp.cleanup)
-        self.repo = Path(self.temp.name)
+        base = Path(self.temp.name)
+        for name in ("repo", "bin", "home", "tmp", "templates"):
+            (base / name).mkdir()
+        for name, executable in (("git", GIT), ("pwsh", PWSH), ("python3", Path(PYTHON))):
+            link = base / "bin" / (name + (".exe" if os.name == "nt" else ""))
+            try:
+                link.symlink_to(executable)
+            except OSError as error:
+                raise RuntimeError("Gate scope fixtures require host permission to create executable "
+                                   "symlinks; no inherited PATH fallback is supported") from error
+        env = {"PATH": str(base / "bin"), "HOME": str(base / "home"),
+               "USERPROFILE": str(base / "home"),
+               "TMPDIR": str(base / "tmp"), "TMP": str(base / "tmp"), "TEMP": str(base / "tmp"),
+               "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull,
+               "GIT_TEMPLATE_DIR": str(base / "templates"), "GIT_TERMINAL_PROMPT": "0",
+               "PYTHONDONTWRITEBYTECODE": "1", "PYTHONNOUSERSITE": "1",
+               "DOTNET_EnableDiagnostics": "0", "POWERSHELL_TELEMETRY_OPTOUT": "1",
+               "POWERSHELL_UPDATECHECK": "Off", "XDG_CACHE_HOME": str(base / "home/.cache"),
+               "XDG_CONFIG_HOME": str(base / "home/.config"),
+               "XDG_DATA_HOME": str(base / "home/.local/share"),
+               "DT_GATE_TEST_SCRATCH": str(root)}
+        # Preserve the recorder's recursion boundary if the parent runs under it.
+        if "DT_BUILD_RECORD_GATE_ACTIVE" in os.environ:
+            env["DT_BUILD_RECORD_GATE_ACTIVE"] = os.environ["DT_BUILD_RECORD_GATE_ACTIVE"]
+        environment = patch.dict(os.environ, env, clear=True)
+        environment.start()
+        self.addCleanup(environment.stop)
+        self.repo = base / "repo"
         self.git("init", "-q", "-b", "main")
         self.git("config", "user.name", "Fixture")
         self.git("config", "user.email", "fixture@example.invalid")
@@ -231,27 +299,264 @@ class GateScopeTests(unittest.TestCase):
         self.assertEqual(json.loads(proc.stdout)["changed_paths"], ["fix.py"])
         self.assertEqual(self.git("status", "--porcelain"), before)
 
-    def produce(self, command: str = COMMAND, output: Path | None = None) -> subprocess.CompletedProcess:
+    def test_stock_invocation_without_scratch_override_uses_owned_default(self) -> None:
+        # Run an existing native Git + resolver case exactly as the stock harness
+        # invokes unittest, but with HOME/cache wholly inside the parent's fixture.
+        home = Path(self.temp.name) / "stock-home"
+        home.mkdir()
+        env = dict(os.environ, HOME=str(home), USERPROFILE=str(home),
+                   XDG_CACHE_HOME=str(home / ".cache"),
+                   XDG_CONFIG_HOME=str(home / ".config"),
+                   XDG_DATA_HOME=str(home / ".local/share"))
+        env.pop("DT_GATE_TEST_SCRATCH", None)
+        self.assertNotIn("DT_GATE_TEST_SCRATCH", env)
+        self.assertEqual(env["PATH"], str(Path(self.temp.name) / "bin"))
+        self.assertEqual(env["GIT_CONFIG_NOSYSTEM"], "1")
+        self.assertEqual(env["GIT_CONFIG_GLOBAL"], os.devnull)
+        self.assertEqual(env["GIT_TEMPLATE_DIR"], str(Path(self.temp.name) / "templates"))
+        # clear=True in setUp supplies only fixture state, never credentials,
+        # profiles, model clients, SSH agents, deploy config or external PATHs.
+        self.assertFalse(any(key in env for key in (
+            "SSH_AUTH_SOCK", "GIT_SSH", "GIT_SSH_COMMAND", "GIT_CONFIG_COUNT",
+            "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "AZURE_CONFIG_DIR", "CODEX_HOME")))
+        completed = subprocess.run(
+            [PYTHON, "-B", str(Path(__file__).resolve()),
+             "GateScopeTests.test_cli_is_read_only_and_returns_json"],
+            capture_output=True, text=True, env=env)
+        self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
+        self.assertIn("Ran 1 test", completed.stderr)
+        default = home / ".cache/danny-skills-tests/gate-scope"
+        self.assertTrue(default.is_dir())
+        self.assertTrue(default.is_relative_to(Path(self.temp.name)))
+        self.assertFalse(any(part.is_symlink() for part in [default, *default.parents]))
+        self.assertEqual(list(default.iterdir()), [])  # per-test cleanup really ran
+
+    def produce(self, command: str = COMMAND, output: Path | None = None,
+                scope: str = "release", gate_config: str | None = None,
+                contracts: list[str] | None = None) -> subprocess.CompletedProcess:
+        selection = [] if gate_config is None else ["--gate-config", gate_config]
+        dependencies = [arg for path in (contracts or CONTRACTS) for arg in ("--contract-path", path)]
         return subprocess.run(
             [sys.executable, str(PRODUCER), "--working-tree", str(self.repo),
-             "--command", command, "--scope", "release", "--contract-path", "gate.py",
-             "--contract-path", "suites.json", "--output", str(output or self.output)],
+             "--command", command, "--scope", scope, *dependencies,
+             "--output", str(output or self.output), *selection],
             capture_output=True, text=True)
+
+    def selected_config(self, name: str = "gates/milestone.json", command: str = COMMAND) -> str:
+        self.write(name, json.dumps({"scope": "milestone", "gateCommand": command}))
+        self.commit("declare-milestone-gate")
+        return name
+
+    def selected_resolve(self, config: str, command: str = COMMAND, scope: str = "milestone",
+                         contracts: list[str] | None = None) -> dict:
+        # CLI as well as real producer execution; no fabricated selected records.
+        dependencies = [arg for path in (contracts or CONTRACTS) for arg in ("--contract-path", path)]
+        proc = subprocess.run(
+            [PYTHON, str(SCRIPT), "--working-tree", str(self.repo), "--command", command,
+             "--scope", scope, "--gate-config", config, *dependencies],
+            capture_output=True, text=True)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        return json.loads(proc.stdout)
+
+    def test_explicit_milestone_pass_does_not_replace_failing_normal_release(self) -> None:
+        selected_command = COMMAND.replace("gate.py;", "gate.py --milestone;")
+        self.write("gate.py", "import sys\nfrom pathlib import Path\n"
+                   "Path('.dt-build/executions').open('a').write(' '.join(sys.argv[1:])+'\\n')\n"
+                   "raise SystemExit(0 if '--milestone' in sys.argv or "
+                   "Path('.dt-build/release-ready').exists() else 23)\n")
+        config = self.selected_config(command=selected_command)
+        # Original red: unchanged default binding refuses the milestone command.
+        self.assertNotEqual(self.produce(command=selected_command).returncode, 0)
+        self.assertFalse(self.output.exists())
+        self.assertNotEqual(self.produce().returncode, 0)
+        self.assertEqual(json.loads(self.output.read_text())["gate"]["exit_code"], 23)
+        # New green: explicitly selected, committed milestone contract really runs.
+        completed = self.produce(command=selected_command, scope="milestone", gate_config=config)
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        gate = json.loads(self.output.read_text())["gate"]
+        self.assertEqual(gate["scope"], "milestone")
+        self.assertEqual(gate["gate_config"]["path"], config)
+        self.assertIn(".ship.json", gate["contract_paths"])
+        self.assertIn(config, gate["contract_snapshot"])
+        self.assertEqual(gate["sha"], self.git("rev-parse", "HEAD"))
+        self.assertEqual(gate["before"], gate["after"])
+        self.assertTrue(self.resolve()["full_test"])
+        # Selection cannot override release, even with a passing selected record.
+        self.assertNotEqual(self.produce(scope="release", gate_config=config).returncode, 0)
+        self.assertNotEqual(self.produce().returncode, 0)
+        self.assertEqual(json.loads(self.output.read_text())["gate"]["exit_code"], 23)
+        self.write(".dt-build/release-ready", "fixture readiness only\n")
+        completed = self.produce()
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        final = json.loads(self.output.read_text())["gate"]
+        self.assertEqual(final["scope"], "release")
+        self.assertIsNone(final["gate_config"])
+        self.assertEqual(final["command"], COMMAND)
+        self.assertEqual((self.repo / ".dt-build/executions").read_text().splitlines(),
+                         ["", "--milestone", "", ""])
+
+    def test_selected_identity_paths_bytes_scope_and_current_head_are_binding(self) -> None:
+        first = self.selected_config("gates/first.json")
+        second = self.selected_config("gates/second.json")
+        contracts = [*CONTRACTS, first, second]
+        self.assertEqual((self.repo / first).read_bytes(), (self.repo / second).read_bytes())
+        completed = self.produce(scope="milestone", gate_config=first, contracts=contracts)
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        result = self.selected_resolve(first, contracts=contracts)
+        self.assertTrue(result["already_gated"])
+        self.assertTrue(result["full_test"])
+        self.assertEqual(result["changed_paths"], [])
+        # Same command and bytes under another config path cannot reuse evidence.
+        result = self.selected_resolve(second, contracts=contracts)
+        self.assertIsNone(result["gate_scope_base"]["sha"])
+        self.assertTrue(result["full_test"])
+        self.assertIsNone(self.resolve()["gate_scope_base"]["sha"])
+        # Same scope/command without selection also cannot reuse selected evidence.
+        default = MODULE.resolve_scope(self.repo, COMMAND, "milestone", contracts)
+        self.assertIsNone(default["gate_scope_base"]["sha"])
+        self.write("later.py", "later\n")
+        self.commit("later-change")
+        result = self.selected_resolve(first, contracts=contracts)
+        self.assertFalse(result["full_test"])
+        self.assertEqual(result["changed_paths"], ["later.py"])
+
+    def test_default_record_and_other_config_failure_cannot_authorize_or_poison_selection(self) -> None:
+        first = self.selected_config("gates/first.json")
+        second = self.selected_config("gates/second.json")
+        contracts = [*CONTRACTS, first, second]
+        self.write("gate.py", "import json,os\n"
+                   "identity=json.loads(os.environ['DT_BUILD_GATE_SCOPE_JSON'])['gate_config']\n"
+                   "raise SystemExit(9 if identity and identity['path']=='gates/second.json' else 0)\n")
+        self.commit("identity-aware-fixture-gate")
+        completed = self.produce(scope="milestone", contracts=contracts)
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        self.assertIsNone(self.selected_resolve(first, contracts=contracts)["gate_scope_base"]["sha"])
+        first_record = self.repo / ".dt-build/first/final-integration.json"
+        second_record = self.repo / ".dt-build/second/final-integration.json"
+        completed = self.produce(scope="milestone", gate_config=first, contracts=contracts, output=first_record)
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        self.assertNotEqual(self.produce(scope="milestone", gate_config=second, contracts=contracts,
+                                        output=second_record).returncode, 0)
+        self.assertTrue(self.selected_resolve(first, contracts=contracts)["already_gated"])
+        self.assertIsNone(self.selected_resolve(second, contracts=contracts)["gate_scope_base"]["sha"])
+
+    def test_selected_config_change_or_legacy_identity_invalidates_real_record(self) -> None:
+        config = self.selected_config()
+        self.assertEqual(self.produce(scope="milestone", gate_config=config).returncode, 0)
+        saved = json.loads(self.output.read_text())
+        # Removing new identity cannot make a legacy record authorize selection.
+        del saved["gate"]["gate_config"]
+        self.output.write_text(json.dumps(saved))
+        self.assertIsNone(self.selected_resolve(config)["gate_scope_base"]["sha"])
+        self.assertEqual(self.produce(scope="milestone", gate_config=config).returncode, 0)
+        # Valid JSON and identical command; raw config identity still changed.
+        self.write(config, json.dumps({"scope": "milestone", "gateCommand": COMMAND}, indent=2))
+        self.commit("changed-config-bytes")
+        self.assertIsNone(self.selected_resolve(config)["gate_scope_base"]["sha"])
+        self.assertEqual(self.produce(scope="milestone", gate_config=config).returncode, 0)
+        self.write(".ship.json", json.dumps({"gateCommand": COMMAND, "fixture": "changed"}))
+        self.commit("changed-root-ship-dependency")
+        self.assertIsNone(self.selected_resolve(config)["gate_scope_base"]["sha"])
+
+    def test_selected_invalid_paths_refused_before_execution(self) -> None:
+        self.write("gate.py", "raise RuntimeError('must never execute')\n")
+        config = self.selected_config()
+        for value in ("missing.json", "../escape.json", "/absolute.json", "gates/../milestone.json",
+                      "gates\\milestone.json", "gates/a:b.json", "./gates/milestone.json",
+                      "gates//milestone.json", ""):
+            with self.subTest(path=value):
+                completed = self.produce(scope="milestone", gate_config=value)
+                self.assertNotEqual(completed.returncode, 0)
+                self.assertFalse(self.output.exists())
+        for scope in ("release", "Milestone", "milestone ", "unit"):
+            with self.subTest(scope=scope):
+                self.assertNotEqual(self.produce(scope=scope, gate_config=config).returncode, 0)
+                self.assertFalse(self.output.exists())
+
+    def test_selected_malformed_wrongscope_and_command_mismatch_refused(self) -> None:
+        command_json = json.dumps(COMMAND)
+        cases = [
+            ("{broken", None), ("[]", None), ("null", None), ("{}", None),
+            (json.dumps({"scope": "release", "gateCommand": COMMAND}), "needs scope milestone"),
+            ('{"scope":"milestone","gateCommand":""}', None),
+            ('{"scope":"milestone","gateCommand":17}', None),
+            ('{"scope":"milestone","gateCommand":' + command_json + ',"extra":NaN}',
+             "invalid JSON constant"),
+            ('{"scope":"release","scope":"milestone","gateCommand":' + command_json + '}',
+             "duplicate JSON keys"),
+            ('{"scope":"milestone","gateCommand":"other","gateCommand":' + command_json + '}',
+             "duplicate JSON keys"),
+            (json.dumps({"scope": "milestone", "gateCommand": COMMAND + " "}), None),
+        ]
+        for payload, reason in cases:
+            with self.subTest(payload=payload):
+                self.write("gates/invalid.json", payload)
+                self.commit("invalid-config")
+                completed = self.produce(scope="milestone", gate_config="gates/invalid.json")
+                self.assertNotEqual(completed.returncode, 0)
+                if reason is not None:
+                    self.assertIn(reason, completed.stderr)
+                self.assertFalse(self.output.exists())
+
+    def test_selected_untracked_staged_dirty_and_symlink_config_refused(self) -> None:
+        config = "gates/milestone.json"
+        self.write(config, json.dumps({"scope": "milestone", "gateCommand": COMMAND}))
+        for stage in (False, True):
+            if stage:
+                self.git("add", config)
+            self.assertNotEqual(self.produce(scope="milestone", gate_config=config).returncode, 0)
+            self.assertFalse(self.output.exists())
+        self.commit("committed-config")
+        original = (self.repo / config).read_text()
+        self.write(config, original + "\n")
+        self.assertNotEqual(self.produce(scope="milestone", gate_config=config).returncode, 0)
+        self.write(config, original)
+        self.write("fix.py", "uncommitted\n")
+        self.assertNotEqual(self.produce(scope="milestone", gate_config=config).returncode, 0)
+        self.commit("restore-clean-candidate")
+        (self.repo / "linked.json").symlink_to(config)
+        (self.repo / "linked-dir").symlink_to("gates", target_is_directory=True)
+        self.commit("tracked-symlinks")
+        for selected in ("linked.json", "linked-dir/milestone.json"):
+            with self.subTest(selected=selected):
+                self.assertNotEqual(self.produce(scope="milestone", gate_config=selected).returncode, 0)
+                self.assertFalse(self.output.exists())
+
+    def test_selected_execution_dirty_config_or_moved_head_fails(self) -> None:
+        config = self.selected_config()
+        self.write("gate.py", f"from pathlib import Path\nPath({config!r}).write_text('{{}}')\n")
+        self.commit("config-mutating-gate")
+        self.assertNotEqual(self.produce(scope="milestone", gate_config=config).returncode, 0)
+        self.assertEqual(json.loads(self.output.read_text())["gate"]["result"], "FAIL")
+        self.write(config, json.dumps({"scope": "milestone", "gateCommand": COMMAND}))
+        self.write("gate.py", f"import subprocess\nsubprocess.run([{str(GIT)!r},'commit','--allow-empty','-qm','moved'],check=True)\n")
+        self.commit("head-moving-selected-gate")
+        self.assertNotEqual(self.produce(scope="milestone", gate_config=config).returncode, 0)
+        gate = json.loads(self.output.read_text())["gate"]
+        self.assertEqual(gate["result"], "FAIL")
+        self.assertNotEqual(gate["before"]["sha"], gate["after"]["sha"])
 
     @property
     def output(self) -> Path:
         return self.repo / ".dt-build" / "actual" / "final-integration.json"
 
     def test_producer_runs_gate_under_ram_scratch_when_configured(self) -> None:
-        tool = Path("/home/danny/Claude/_system-tools/ram-scratch/ram-scratch")
-        if os.name == "nt" or not tool.exists():
-            self.skipTest("ram-scratch helper not installed")
+        # Exercise the wrapper protocol with a fixture-local benign helper;
+        # never enter the installed RAM allocator or its host/service state.
+        tool = Path(self.temp.name) / "scratch-helper"
+        tool.write_text(f"#!{PYTHON}\nimport os,subprocess,sys\n"
+                        "from pathlib import Path\n"
+                        "os.environ['RAM_SCRATCH_MODE']='disk'\n"
+                        "os.environ['TMPDIR']=os.environ['RAM_SCRATCH_DISK_ROOT']\n"
+                        "Path(os.environ['TMPDIR']).mkdir(parents=True,exist_ok=True)\n"
+                        "raise SystemExit(subprocess.run(sys.argv[sys.argv.index('--')+1:]).returncode)\n")
+        tool.chmod(0o700)
         self.write(".ship.json", json.dumps({"gateCommand": COMMAND, "scratch": {"mode": "auto", "capGb": 1}}))
         self.write("gate.py", "import os\nfrom pathlib import Path\n"
                    "Path('.dt-build/scratch.txt').write_text(os.environ.get('RAM_SCRATCH_MODE', '') + ' ' + os.environ['TMPDIR'])\n")
         self.commit("scratch-gate")
         scratch_root = Path(self.temp.name + " scratch")
-        env = dict(os.environ, RAM_SCRATCH_RAM_ROOT=str(scratch_root / "shm"),
+        env = dict(os.environ, RAM_SCRATCH_TOOL=str(tool), RAM_SCRATCH_RAM_ROOT=str(scratch_root / "shm"),
                    RAM_SCRATCH_DISK_ROOT=str(scratch_root / "disk"), RAM_SCRATCH_STATE=str(scratch_root / "state"),
                    RAM_SCRATCH_SAMPLE_S="0")
         self.addCleanup(shutil.rmtree, scratch_root, True)
@@ -333,7 +638,7 @@ class GateScopeTests(unittest.TestCase):
         self.assertFull(self.resolve())
 
     def test_head_move_during_execution_cannot_produce_pass(self) -> None:
-        self.write("gate.py", "import subprocess\nsubprocess.run(['git','commit','--allow-empty','-qm','moved'],check=True)\n")
+        self.write("gate.py", f"import subprocess\nsubprocess.run([{str(GIT)!r},'commit','--allow-empty','-qm','moved'],check=True)\n")
         self.commit("moving-gate")
         self.assertNotEqual(self.produce().returncode, 0)
         gate = json.loads(self.output.read_text())["gate"]
@@ -417,7 +722,7 @@ $result | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $ResultFile -Encodi
             ("python3 -c 'import sys; sys.exit(7)'; if ($LASTEXITCODE -ne 7) { throw 'lost exit' }; "
              "Write-Output \"native:$LASTEXITCODE\"; exit $LASTEXITCODE", 7, "native:7"),
             ("Write-Output 'before-throw'; throw 'PowerShell fixture failure'", 1, "before-throw"),
-            ("bash -c 'exit 9'; exit $LASTEXITCODE", 9, ""),
+            ("pwsh -NoProfile -NonInteractive -Command 'exit 9'; exit $LASTEXITCODE", 9, ""),
             # EncodedCommand's implicit nonzero-native behavior must match too.
             ("python3 -c 'import sys; sys.exit(7)'", 1, ""),
         ]
