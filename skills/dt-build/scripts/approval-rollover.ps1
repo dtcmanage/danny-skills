@@ -1,6 +1,7 @@
 # Closed-approval mode of roll-authority-forward; shares its clause ledger, compose,
 # consolidation, review and verification functions. Never infer that a reason is stale.
 . (Join-Path $PSScriptRoot 'approval-archive.ps1')
+$script:ApprovalOriginCache = @{}
 
 function Get-ClosedApprovalState {
     $path = Join-Path $RunFolder 'approvals.json'
@@ -66,7 +67,6 @@ function Get-ApprovalClauseMilestones($Clause) {
         $path = Resolve-RunPath ([string]$origin.path)
         if ($path -eq (Join-Path $RolloverDirectory 'approvals-original.json') -and -not (Test-Path -LiteralPath $path)) { $path = Join-Path $RunFolder 'approvals.json' }
         if (-not (Test-Path -LiteralPath $path)) { 'unknown'; continue }
-        if (-not $script:ApprovalOriginCache) { $script:ApprovalOriginCache = @{} }
         if (-not $script:ApprovalOriginCache.ContainsKey($path)) { $script:ApprovalOriginCache[$path] = ConvertFrom-DtApprovalJson (Read-Utf8 $path) }
         $document = $script:ApprovalOriginCache[$path]
         if ($index -ge @($document.approvals).Count) { 'unknown'; continue }
@@ -80,7 +80,7 @@ function Test-ApprovalClauseDecision($Original, $Decision, $Ledger, $Consolidati
     if ($Decision.decision -ne 'drop') { 'AUTHORITY_APPROVAL_GUARD: approval authority must be carried or decided with evidence'; return }
     # Class guard intentionally errs toward carry. A consolidation preserves the
     # restriction under the existing independent covers verdict; it cannot discard it.
-    $protected = '(?i)\b(holds?|restrictions?|never|must\s+not|do\s+not|prohibit\w*|forbid\w*|live[ -]+post\w*|issuance|mail|source[ -]+collection|job[ -]+activation|auto[ -]?approve|VM[ -]?290|10903|10937|November|watermark|caps?|pins?)\b'
+    $protected = '(?i)(?<![a-z0-9])(holds?|restrictions?|never|must\s+not|do\s+not|prohibit\w*|forbid\w*|post(?:ing)?|issuance|issu(?:e|ing)|e?[ _-]?mail|live[ _-]+writes?|source[ _-]+(?:collection|GET|fetch)|collect(?:ing)?[ _-]+sources?|job[ _-]+(?:activation|enable\w*)|auto[ _-]?approve|VM[ _-]?290|10903|10937|November|watermark|caps?|pins?)(?![a-z0-9])'
     $consolidated = $Decision.reason -ceq 'consolidated' -and $Decision.evidence -and $Decision.evidence.PSObject.Properties['consolidation']
     if ($Original.text -match $protected -and -not $consolidated) {
         'AUTHORITY_APPROVAL_HOLD: protected hold/restriction must be carried or preserved by a reviewed consolidation'

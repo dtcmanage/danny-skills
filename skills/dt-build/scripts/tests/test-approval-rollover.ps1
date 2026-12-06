@@ -189,6 +189,7 @@ try {
     foreach ($clause in $targets) { $clause.decision = 'drop'; $clause.reason = 'consolidated'; $clause.evidence = [pscustomobject]@{ consolidation = 'fixture' } }
     Save $bad
     Write-Text (Join-Path $dir 'consolidations.json') (Json @(@{ text = 'Replacement restriction.'; heading = ''; replaces = @($targets.id); why = 'fixture' }))
+    $script:consolidationId = 'c-' + [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($utf8.GetBytes('Replacement restriction.'))).ToLowerInvariant().Substring(0,12)
     Check ((Roll 'compose').code -eq 0) 'open and prior rolled clauses may enter independent consolidation review'
     Review 'loosens'
     Check ((Roll 'verify').text -match 'loosens') 'verify refuses loosening of open and prior rolled clauses'
