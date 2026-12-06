@@ -18,6 +18,7 @@ function Get-ClosedApprovalState {
     if (-not $cursorMatch.Success) { throw 'AUTHORITY_APPROVAL_CURSOR: checkpoint must name last_consumed_event_seq' }
     $cursor = [long]$cursorMatch.Groups[1].Value
     $eligible = [Collections.Generic.List[int]]::new()
+    $openIndices = [Collections.Generic.List[int]]::new()
     for ($i = 0; $i -lt @($document.approvals).Count; $i++) {
         $receipt = $document.approvals[$i]
         if ($receipt.PSObject.Properties['archived_receipt']) { $null = Expand-DtApprovalReceipt $receipt $RunFolder; continue }
@@ -25,20 +26,25 @@ function Get-ClosedApprovalState {
             -not $receipt.PSObject.Properties['await_seq'] -or [long]$receipt.await_seq -le 0) { continue }
         if ($document.awaiting -and ($document.awaiting.operation -ceq $receipt.operation -or $document.awaiting.seq -eq $receipt.await_seq)) { continue }
         if ([string]$receipt.operation -notmatch '^(m\d+)-') { continue }
-        if (-not $accepted.ContainsKey($Matches[1]) -or -not $accepted[$Matches[1]]) { continue }
+        $milestoneAccepted = $accepted.ContainsKey($Matches[1]) -and $accepted[$Matches[1]]
+        if (-not $milestoneAccepted -and -not $IncludeConsumedOpenMilestone) { continue }
         $await = @($events | Where-Object { $_.seq -eq $receipt.await_seq -and $_.type -eq 'awaiting_danny' -and $_.reason -ceq ('operation ' + $receipt.operation) })
         $nextAwait = @($events | Where-Object { $_.seq -gt $receipt.await_seq -and $_.type -eq 'awaiting_danny' } | Sort-Object seq | Select-Object -First 1)
         $applied = @($events | Where-Object { $_.seq -gt $receipt.await_seq -and $_.seq -le $cursor -and
             (-not $nextAwait.Count -or $_.seq -lt $nextAwait[0].seq) -and $_.type -eq 'approval_applied' -and $_.reason -ceq ('approved ' + $receipt.operation) })
-        if ($await.Count -eq 1 -and $applied.Count -eq 1) { $eligible.Add($i) }
+        if ($await.Count -eq 1 -and $applied.Count -eq 1) {
+            $eligible.Add($i)
+            if (-not $milestoneAccepted) { $openIndices.Add($i) }
+        }
     }
     $closure = [ordered]@{ acceptance_sha256 = (Get-FileSha $acceptancePath); events_sha256 = (Get-FileSha $eventsPath); cursor = $cursor; indices = @($eligible) }
-    return [pscustomobject]@{ document = $document; closure = $closure }
+    if ($IncludeConsumedOpenMilestone) { $closure.include_consumed_open_milestone = $true }
+    return [pscustomobject]@{ document = $document; closure = $closure; open_indices = @($openIndices) }
 }
 
 function Get-ClosedApprovalSources {
     $state = Get-ClosedApprovalState
-    if (-not $state.closure.indices.Count) { throw 'AUTHORITY_APPROVAL_NONE: no decided, consumed approval for an accepted milestone' }
+    if (-not $state.closure.indices.Count) { throw 'AUTHORITY_APPROVAL_NONE: no eligible decided, consumed approval (open milestones require -IncludeConsumedOpenMilestone -CarryAll)' }
     $sources = @((Join-Path $RunFolder 'approvals.json'))
     if ($state.document.PSObject.Properties['authority_rollover']) {
         $sources += [IO.Path]::GetFullPath((Join-Path $RunFolder ([string]$state.document.authority_rollover)))
@@ -61,10 +67,10 @@ function Split-ClosedApprovalClauses([string]$Path, [string]$Text) {
             if ($property.Name -eq 'reason') {
                 # Split at blank paragraphs only: no headings or list items may vanish.
                 foreach ($part in ([regex]::Split([string]$property.Value, '(?:\r?\n)[ \t]*(?:\r?\n)') | Where-Object { $_.Length })) {
-                    [pscustomobject]@{ text = $part; heading = $heading; origins = @([pscustomobject]@{ path = $originPath; locator = "json:/approvals/$index/reason" }); structural = $false }
+                    [pscustomobject]@{ text = $part; heading = $heading; origins = @([pscustomobject]@{ path = $originPath; locator = "json:/approvals/$index/reason" }); structural = $false; must_carry = ($index -in $script:ClosedApprovalState.open_indices) }
                 }
             } else {
-                [pscustomobject]@{ text = ('/approvals/' + $index + '/' + $property.Name + ': ' + (ConvertTo-Json -InputObject $property.Value -Depth 64 -Compress)); heading = $heading; origins = @([pscustomobject]@{ path = $originPath; locator = "json:/approvals/$index/$($property.Name)" }); structural = $false }
+                [pscustomobject]@{ text = ('/approvals/' + $index + '/' + $property.Name + ': ' + (ConvertTo-Json -InputObject $property.Value -Depth 64 -Compress)); heading = $heading; origins = @([pscustomobject]@{ path = $originPath; locator = "json:/approvals/$index/$($property.Name)" }); structural = $false; must_carry = ($index -in $script:ClosedApprovalState.open_indices) }
             }
         }
     }
