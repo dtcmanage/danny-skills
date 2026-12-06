@@ -1,0 +1,10 @@
+[
+  {
+    "name": "regressions",
+    "exit_code": 1
+  },
+  {
+    "name": "authority",
+    "exit_code": 1
+  }
+]

@@ -1,0 +1,20 @@
+{
+  "status": "candidate",
+  "approvals_candidate": "/home/danny/.cache/e043b506/runcopy3/authority-rollover/approval-decisions-2740/approvals-candidate.json",
+  "bootstrap_chars": 69959,
+  "ceiling_chars": 96000,
+  "within_ceiling": true,
+  "archived_approvals": 0,
+  "checkpoint_unchanged": true,
+  "review_required": true,
+  "installable": false,
+  "baseline_all_carry_bootstrap_chars": 93933,
+  "reduction_chars": 23974,
+  "record_chars": 9373,
+  "consolidations": 1,
+  "replaced_clauses": 33,
+  "review_executed": false,
+  "installed": false,
+  "checkpoint_sha256": "b30c0552d2fbabe94b1c6ddc9eb712861ce8ffe126ac22a1bd6c814d93f67934",
+  "approvals_unchanged": true
+}

@@ -1,0 +1,18 @@
+[
+  {
+    "exit_code": 1,
+    "name": "approval-rollover"
+  },
+  {
+    "exit_code": 0,
+    "name": "authority-rollover"
+  },
+  {
+    "exit_code": 0,
+    "name": "authority-digest"
+  },
+  {
+    "exit_code": 0,
+    "name": "authority-discovery"
+  }
+]

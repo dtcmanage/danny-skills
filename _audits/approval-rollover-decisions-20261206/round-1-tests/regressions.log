@@ -1,0 +1,741 @@
+PASS: oversized fixture publishes a digest but refuses bootstrap
+PASS: fixture exceeds bootstrap ceiling before rollover
+PASS: prepare without STOP
+PASS: snapshot preserves every original byte
+PASS: only closed consumed approvals extracted; identical reasons deduplicated
+PASS: standing rule from a closed approval is carried verbatim
+PASS: compose
+PASS: deduplicated reasons retain every operation scope in mandatory headings
+PASS: preview
+PASS: preview under ceiling explicitly requires independent review before install
+PASS: preview changes neither lifecycle record nor checkpoint
+PASS: awaited approval never archived or changed
+PASS: unconsumed and awaited-operation receipts remain complete
+PASS: archival requires independent review even with no drops
+PASS: drop without evidence refused
+PASS: verify refuses a loosening consolidation
+PASS: all-carry archival verifies
+PASS: reviewed candidate-only install preserves live file
+PASS: dt-job register-run succeeds
+PASS: install
+PASS: install leaves checkpoint and immutable snapshot unchanged
+PASS: digest rebuild drops below ceiling and equals preview projection
+PASS: rolled clauses mandatory; snapshots outside bootstrap read set
+PASS: all dt-job readers receive every original receipt in original order
+PASS: dt-job writer preserves compact receipts and authority pointer
+PASS: dt-job status succeeds
+PASS: dt-job hold succeeds
+PASS: dt-job approve succeeds
+PASS: approve after hold works and historical rules survive
+PASS: default second rollover still prepares accepted receipts only
+PASS: open milestone requires explicit opt-in
+PASS: a second approval rollover prepares
+PASS: next roll includes previous authority and newly consumed reasons
+PASS: carried approval clause keeps immutable original provenance across rolls
+PASS: decided consumed open milestone approval extracted with persisted mode
+PASS: stacked rollover carries each prior clause verbatim
+PASS: stacked rollover carries each prior clause verbatim
+PASS: compose refuses dropping protected hold even with evidence
+PASS: verify independently refuses dropping protected hold
+PASS: compose refuses dropping protected hold even with evidence
+PASS: verify independently refuses dropping protected hold
+PASS: open and prior rolled clauses may enter independent consolidation review
+PASS: verify refuses loosening of open and prior rolled clauses
+PASS: second compose ignores prior rollover folders and reviews
+PASS: second preview
+PASS: only consumed open receipt archived; queued future and awaited receipts refused
+PASS: second all-carry rollover verifies with persisted opt-in
+PASS: second rollover installs
+PASS: stacked install leaves only new authority record mandatory and checkpoint unchanged
+PASS: stacked install preserves all hydrated receipts and current await verbatim
+PASS: prepare decision fixtures
+PASS: open milestone drop without carried supersession refused atomically
+PASS: worker decisions cannot drop a hold with acceptance evidence
+PASS: accepted milestone drop with acceptance-row evidence applied
+PASS: compose accepted drop
+PASS: acceptance-row evidence verifies
+PASS: stacked rollover carries clauses omitted from worker decisions
+PASS: carry decision restores one-shot before archival
+PASS: install carried one-shot fixture
+PASS: prepare pruning-only stack without newly eligible receipts
+PASS: prior rolled one-shot may be dropped with original acceptance evidence
+PASS: stacked acceptance drop passes independent-review verifier
+PASS: stacked original open milestone remains protected
+PASS: open milestone supersession may proceed to independent review
+PASS: review refuses unsupported open milestone supersession
+PASS: archive tampering fails closed
+SUMMARY: 66 passed
+PASS: prepare succeeds ({"status":"prepared","rollover_directory":"/home/danny/.cache/e043b506/approval-rollover-2740/tmp/authority-rollover-5518f48c05f74076b33a312424cdb073/run/authority-rollover/20261206-224741","ledger":"/home/danny/.cache/e043b506/approval-rollover-2740/tmp/authority-rollover-5518f48c05f74076b33a312424cdb073/run/authority-rollover/20261206-224741/clauses-ledger.json","source_records":9,"clauses":24,"to_decide":13,"next":"decide every null clause in the ledger, then -Action compose"})
+PASS: ledger covers every stop-record original in the graph (9)
+PASS: lifecycle records and the checkpoint are never rolled
+PASS: identical clauses merge into one row that keeps every origin
+PASS: graph-wiring JSON fields are marked structural
+PASS: restriction JSON fields need a decision
+PASS: compose refuses undecided clauses
+PASS: compose succeeds ({"status":"composed","archived_reviews":[],"record":"/home/danny/.cache/e043b506/approval-rollover-2740/tmp/authority-rollover-5518f48c05f74076b33a312424cdb073/run/authority-rollover/20261206-224741/current-authority.md","record_chars":1264,"ceiling_chars":96000,"within_ceiling":true,"dropped":2,"consolidated":0,"next":"dispatch one reviewer: invoke-codex-chunk.ps1 (or invoke-claude-chunk.ps1) -ReadOnly -AdHoc -SingleDispatch -PromptPath review-prompt.md -OutputPath review.json, then -Action verify"})
+PASS: carried clauses appear verbatim in the current record
+PASS: dropped clauses leave the current record
+PASS: the v2 record holds clause text only: no per-clause markers and no absolute paths
+PASS: each original heading appears once in the record
+PASS: the provenance sidecar maps each clause to its record lines and its RUN-relative source
+PASS: the sidecar lists every carried clause
+PASS: verify requires the independent review
+PASS: verify passes with every clause decided, evidence real and review complete ({"pass":true,"errors":[],"rollover_directory":"/home/danny/.cache/e043b506/approval-rollover-2740/tmp/authority-rollover-5518f48c05f74076b33a312424cdb073/run/authority-rollover/20261206-224741","ledger_sha256":"f30812ee8c09509a75e5e756bb0021ad3cbebe7460341098c71ecc32d6076f81","source_records":9,"source_chars":1942,"clauses":24,"carried":11,"dropped":2,"consolidated":0,"record_chars":1264,"ceiling_chars":96000})
+PASS: an edited current record is refused
+PASS: an edited provenance sidecar is refused
+PASS: a reviewer live verdict blocks the drop
+PASS: the review must be single-dispatch
+PASS: every dropped clause needs a verdict
+PASS: a review edited after dispatch is refused
+PASS: an earlier review left in the rollover folder fails verify
+PASS: compose archives an earlier review outside the folder and keeps the review of an unchanged prompt
+PASS: verify passes again once the earlier review is archived
+PASS: the review prompt demands independence and a JSON-only reply
+PASS: a changed ledger archives the old review with its prompt
+PASS: drop evidence quotes must exist in the cited file
+PASS: drop evidence events must exist
+PASS: drop reasons are a closed set
+PASS: a restriction cannot be waved through as structural
+PASS: a clause removed from the ledger is detected
+PASS: a covered consolidation verifies ({"pass":true,"errors":[],"rollover_directory":"/home/danny/.cache/e043b506/approval-rollover-2740/tmp/authority-rollover-5518f48c05f74076b33a312424cdb073/run/authority-rollover/20261206-224801","ledger_sha256":"13349fdf126f939635752c9c9710aa57e5714c00f788f672251f94ee093e1b63","source_records":9,"source_chars":1942,"clauses":24,"carried":9,"dropped":4,"consolidated":1,"record_chars":1349,"ceiling_chars":96000})
+PASS: the consolidated clause replaces its originals in the record
+PASS: the sidecar keeps the consolidated clause's replaced ids and their sources
+PASS: the reviewer prompt carries each consolidated clause
+PASS: a consolidation the reviewer says loosens is refused
+PASS: editing consolidations archives the review, so a new one is required
+PASS: a review of earlier consolidations put back by hand is refused
+PASS: a consolidation must replace at least two clauses
+PASS: every replaced clause must be dropped as consolidated
+PASS: a consolidated drop must name a real consolidation
+PASS: a drop superseded by a clause later consolidated still verifies through the consolidation ({"pass":true,"errors":[],"rollover_directory":"/home/danny/.cache/e043b506/approval-rollover-2740/tmp/authority-rollover-5518f48c05f74076b33a312424cdb073/run/authority-rollover/20261206-224811","ledger_sha256":"9e081268c78ed07c489dd8e98eb7d4a01652f55c61a0cfec920082ea57179723","source_records":9,"source_chars":1942,"clauses":24,"carried":8,"dropped":5,"consolidated":1,"record_chars":1305,"ceiling_chars":96000})
+PASS: a superseding clause that was simply dropped is still refused
+PASS: a clean roll verifies
+PASS: a source edited after prepare is refused
+PASS: install names the checkpoint lines that point at stop-folder files a rollover lacks (Exception: /home/danny/Claude/_Claude-Workspace/Skill Creation/danny-skills-approval-rollover-decisions/skills/dt-build/scripts/roll-authority-forward.ps1:650
+Line |
+ 650 |              throw "AUTHORITY_ROLLOVER_CHECKPOINT_POINTERS: checkpoint …
+     |              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ AUTHORITY_ROLLOVER_CHECKPOINT_POINTERS: checkpoint line(s) 8 name stop-folder files a rollover does not have (next-scope.md, next-approval.md). Rewrite them through write-resume-checkpoint.ps1 to name STOP/next-operation-boundary.json and the originals it enumerates (equivalent under the current STOP), then install again.)
+PASS: install -CandidateOnly succeeds ({"status":"candidate","rollover_directory":"/home/danny/.cache/e043b506/approval-rollover-2740/tmp/authority-rollover-5518f48c05f74076b33a312424cdb073/run/authority-rollover/20261206-224815","checkpoint_candidate":"/home/danny/.cache/e043b506/approval-rollover-2740/tmp/authority-rollover-5518f48c05f74076b33a312424cdb073/run/authority-rollover/20261206-224815/checkpoint-candidate.md","read_set_originals":6,"read_set_chars":2953,"previous_source_records":9,"previous_source_chars":1942,"still_required_old_records":[],"record_chars":1349,"consolidated_clauses":[{"id":"c-6c4e05afbf8c","replaces":["c-ae09ea9db2de","c-41f65cff262e"],"text":"- Only local work under RUN, and no target or VM action (consolidated fixture)."}]})
+PASS: the read set becomes the rollover boundary, its record and the four lifecycle records (6)
+PASS: the candidate preview lists each consolidated clause for Danny's go
+PASS: a candidate-only install writes no history
+PASS: a candidate-only install leaves the checkpoint alone
+PASS: fixture run registers ({"run_id":"rollover-fixture","run_folder":"/home/danny/.cache/e043b506/approval-rollover-2740/tmp/authority-rollover-5518f48c05f74076b33a312424cdb073/run","build_state_path":"/home/danny/.cache/e043b506/approval-rollover-2740/tmp/authority-rollover-5518f48c05f74076b33a312424cdb073/planning/_build-state.md","pinned_host":"claude","managed":false,"registered_utc":"2026-12-06T22:48:20.9870297Z","director":null})
+PASS: install succeeds ({"status":"installed","rollover_directory":"/home/danny/.cache/e043b506/approval-rollover-2740/tmp/authority-rollover-5518f48c05f74076b33a312424cdb073/run/authority-rollover/20261206-224815","checkpoint_candidate":"/home/danny/.cache/e043b506/approval-rollover-2740/tmp/authority-rollover-5518f48c05f74076b33a312424cdb073/run/authority-rollover/20261206-224815/checkpoint-candidate.md","read_set_originals":6,"read_set_chars":2953,"previous_source_records":9,"previous_source_chars":1942,"still_required_old_records":[],"record_chars":1349,"consolidated_clauses":[{"id":"c-6c4e05afbf8c","replaces":["c-ae09ea9db2de","c-41f65cff262e"],"text":"- Only local work under RUN, and no target or VM action (consolidated fixture)."}],"history":"/home/danny/.cache/e043b506/approval-rollover-2740/tmp/authority-rollover-5518f48c05f74076b33a312424cdb073/run/authority-history.jsonl","checkpoint_write":"{\"checkpoint\":\"/home/danny/.cache/e043b506/approval-rollover-2740/tmp/authority-rollover-5518f48c05f74076b33a312424cdb073/planning/_build-state.md\",\"history\":\"/home/danny/.cache/e043b506/approval-rollover-2740/tmp/authority-rollover-5518f48c05f74076b33a312424cdb073/run/checkpoint-history/0c2d8341076e5ecdb70d05a0bcbd3048d2de8c4f946346070b68e0d2cdfa0261.md\",\"bytes\":459}"})
+PASS: install points STOP at the rollover
+PASS: the previous checkpoint is archived
+PASS: the rebuilt digest no longer reads the old stop records
+PASS: old stop records stay on disk as evidence
+PASS: history records each dropped clause verbatim with its reason
+PASS: history rows carry source sha256, what superseded them and the time
+PASS: consolidated originals go to history with the clause that replaced them
+PASS: history stays append-once per rollover
+PASS: a rolled record edited after install is refused by the next roll
+PASS: a second roll prepares from the rolled record ({"status":"prepared","rollover_directory":"/home/danny/.cache/e043b506/approval-rollover-2740/tmp/authority-rollover-5518f48c05f74076b33a312424cdb073/run/authority-rollover/20261206-224827","ledger":"/home/danny/.cache/e043b506/approval-rollover-2740/tmp/authority-rollover-5518f48c05f74076b33a312424cdb073/run/authority-rollover/20261206-224827/clauses-ledger.json","source_records":6,"clauses":30,"to_decide":13,"next":"decide every null clause in the ledger, then -Action compose"})
+PASS: carried clauses keep their id and original source across rolls
+PASS: a consolidated clause rolls forward with the sources of the clauses it replaced
+PASS: the second roll reads only the rolled record plus the new stop (6)
+PASS: digest builds with the history file named ({"verified":true,"mode":"originals","budget_state":"within_target","originals_discovered":10,"enumerated_originals":6,"unresolved_candidates":[{"source":"/home/danny/.cache/e043b506/approval-rollover-2740/tmp/authority-rollover-5518f48c05f74076b33a312424cdb073/planning/_build-state.md","candidate":"RUN/authority-history.jsonl","resolved":"/home/danny/.cache/e043b506/approval-rollover-2740/tmp/authority-rollover-5518f48c05f74076b33a312424cdb073/run/authority-history.jsonl","reason":"evidence_only","required":false}],"markdown_chars":831,"authority_chars":4106,"bootstrap_chars":2011,"budget_chars":32000,"ceiling_chars":96000,"deferred_original_bytes":2926,"mandatory_full_read_bytes":1180,"manifest_sha256":"2f72defd0dad41616f73abb0b51493811303d830b761fe3c08e6e836ee93033d","digest_path":"/home/danny/.cache/e043b506/approval-rollover-2740/tmp/authority-rollover-5518f48c05f74076b33a312424cdb073/dry-digest/authority-digest.md","mandatory_paths":["/home/danny/.cache/e043b506/approval-rollover-2740/tmp/authority-rollover-5518f48c05f74076b33a312424cdb073/planning/_build-state.md","/home/danny/.cache/e043b506/approval-rollover-2740/tmp/authority-rollover-5518f48c05f74076b33a312424cdb073/run/approvals.json","/home/danny/.cache/e043b506/approval-rollover-2740/tmp/authority-rollover-5518f48c05f74076b33a312424cdb073/run/build-plan.md","/home/danny/.cache/e043b506/approval-rollover-2740/tmp/authority-rollover-5518f48c05f74076b33a312424cdb073/run/build-state.md","/home/danny/.cache/e043b506/approval-rollover-2740/tmp/authority-rollover-5518f48c05f74076b33a312424cdb073/run/operator-notes.json","/home/danny/.cache/e043b506/approval-rollover-2740/tmp/authority-rollover-5518f48c05f74076b33a312424cdb073/run/stop3/next-operation-boundary.json"]})
+PASS: digest discovery treats authority-history.jsonl as evidence only
+PASS: the provenance sidecar and ledger never enter the read set
+PASS: compose reports a record over the read ceiling
+PASS: verify refuses a record over the read ceiling
+SUMMARY: 72 passed
+PASS: identical complete failure with source roots normalized passes
+PASS: changed failure outside retained tail blocks
+PASS: additional failure blocks
+PASS: successful main cannot waive a failure
+PASS: timeout never establishes the floor
+PASS: changed exit code blocks
+PASS: infrastructure exit 124 blocks identical failures
+PASS: infrastructure exit 126 blocks identical failures
+PASS: infrastructure exit 127 blocks identical failures
+PASS: infrastructure exit 137 blocks identical failures
+PASS: infrastructure exit 139 blocks identical failures
+PASS: infrastructure exit 143 blocks identical failures
+PASS: infrastructure diagnostic blocks: No module named pytest
+PASS: infrastructure diagnostic blocks: ModuleNotFoundError: pytest
+PASS: infrastructure diagnostic blocks: ImportError: cannot import runner
+PASS: infrastructure diagnostic blocks: bash: pytest: command not found
+PASS: infrastructure diagnostic blocks: pytest is not recognized as a command
+PASS: infrastructure diagnostic blocks: error while loading shared libraries: libpython.so
+PASS: infrastructure diagnostic blocks: bad interpreter: No such file
+PASS: infrastructure diagnostic blocks: Cannot find module vitest
+PASS: infrastructure diagnostic blocks: Could not load file or assembly runner
+PASS: infrastructure diagnostic blocks: Permission denied
+PASS: infrastructure diagnostic blocks: ERROR at setup of test_x
+PASS: infrastructure diagnostic blocks: ERROR collecting test_x.py
+PASS: infrastructure diagnostic blocks: Interrupted: 1 error during collection
+PASS: infrastructure diagnostic blocks: no tests ran
+PASS: infrastructure diagnostic blocks: ERROR: usage: pytest
+PASS: saved pass recomputes both full stream fingerprints
+PASS: matching fabricated fingerprint fields refused
+PASS: changed retained stderr refused
+PASS: changed retained stdout refused
+PASS: missing retained stream refused
+PASS: default-branch failure passes with raw exit and explicit baseline evidence
+PASS: replay artifact resolves in run folder
+PASS: ledger writer accepts evidenced baseline floor
+PASS: ledger refuses a mismatched baseline fingerprint
+PASS: ledger renders baseline-floor PASS with raw exit and default-branch commit
+PASS: baseline diagnostics retained separately without contaminating PASS or JSON
+PASS: candidate improvement passes despite baseline failure diagnostics
+PASS: changed failure blocks end to end
+PASS: ledger remains fail closed for changed failures after separating diagnostics
+PASS: additional failure blocks end to end
+PASS: worktree copy cannot hide missing run evidence
+PASS: generated instructions and stream logs excluded
+PASS: ordinary report still scanned
+PASS: wildcard path remains whole for explicit waiver
+PASS: canonical resource is pinned without recursively treating citations as originals
+PASS: prose cannot invent commands: router pytest `-n 8` returned green
+PASS: prose cannot invent commands: Run Bash(cd backend && pytest tests/test_a.py) for M01.
+PASS: prose cannot invent commands: pytest tests/test_a.py is mentioned in prose
+PASS: prose cannot invent commands: The python scripts/check.py result is green.
+PASS: preserve executable input: Run `pytest -q` for M01.
+PASS: preserve executable input: Test Command: pytest -q
+PASS: preserve executable input: ~~~bash
+pytest -q
+~~~
+PASS: preserve executable input: ``pytest -q``
+PASS: preserve executable input: Run `python scripts/a.py` for M01.
+PASS: preserve executable input: Test Command: python scripts/a.py
+PASS: preserve executable input: ~~~bash
+python scripts/a.py
+~~~
+PASS: preserve executable input: ``python scripts/a.py``
+PASS: preserve executable input: Run `python3 tests/a.py` for M01.
+PASS: preserve executable input: Test Command: python3 tests/a.py
+PASS: preserve executable input: ~~~bash
+python3 tests/a.py
+~~~
+PASS: preserve executable input: ``python3 tests/a.py``
+PASS: preserve executable input: Run `python3.12 -m pytest` for M01.
+PASS: preserve executable input: Test Command: python3.12 -m pytest
+PASS: preserve executable input: ~~~bash
+python3.12 -m pytest
+~~~
+PASS: preserve executable input: ``python3.12 -m pytest``
+PASS: preserve executable input: Run `pwsh -NoProfile -File t.ps1` for M01.
+PASS: preserve executable input: Test Command: pwsh -NoProfile -File t.ps1
+PASS: preserve executable input: ~~~bash
+pwsh -NoProfile -File t.ps1
+~~~
+PASS: preserve executable input: ``pwsh -NoProfile -File t.ps1``
+PASS: preserve executable input: Run `powershell -File t.ps1` for M01.
+PASS: preserve executable input: Test Command: powershell -File t.ps1
+PASS: preserve executable input: ~~~bash
+powershell -File t.ps1
+~~~
+PASS: preserve executable input: ``powershell -File t.ps1``
+PASS: preserve executable input: Run `node t.js` for M01.
+PASS: preserve executable input: Test Command: node t.js
+PASS: preserve executable input: ~~~bash
+node t.js
+~~~
+PASS: preserve executable input: ``node t.js``
+PASS: preserve executable input: Run `npm test` for M01.
+PASS: preserve executable input: Test Command: npm test
+PASS: preserve executable input: ~~~bash
+npm test
+~~~
+PASS: preserve executable input: ``npm test``
+PASS: preserve executable input: Run `npx vitest run` for M01.
+PASS: preserve executable input: Test Command: npx vitest run
+PASS: preserve executable input: ~~~bash
+npx vitest run
+~~~
+PASS: preserve executable input: ``npx vitest run``
+PASS: preserve executable input: Run `pnpm test` for M01.
+PASS: preserve executable input: Test Command: pnpm test
+PASS: preserve executable input: ~~~bash
+pnpm test
+~~~
+PASS: preserve executable input: ``pnpm test``
+PASS: preserve executable input: Run `bun test` for M01.
+PASS: preserve executable input: Test Command: bun test
+PASS: preserve executable input: ~~~bash
+bun test
+~~~
+PASS: preserve executable input: ``bun test``
+PASS: preserve executable input: Run `bash scripts/check.sh` for M01.
+PASS: preserve executable input: Test Command: bash scripts/check.sh
+PASS: preserve executable input: ~~~bash
+bash scripts/check.sh
+~~~
+PASS: preserve executable input: ``bash scripts/check.sh``
+PASS: preserve executable input: Run `sh check.sh` for M01.
+PASS: preserve executable input: Test Command: sh check.sh
+PASS: preserve executable input: ~~~bash
+sh check.sh
+~~~
+PASS: preserve executable input: ``sh check.sh``
+PASS: preserve executable input: Run `uv run pytest` for M01.
+PASS: preserve executable input: Test Command: uv run pytest
+PASS: preserve executable input: ~~~bash
+uv run pytest
+~~~
+PASS: preserve executable input: ``uv run pytest``
+PASS: preserve executable input: Run `make test` for M01.
+PASS: preserve executable input: Test Command: make test
+PASS: preserve executable input: ~~~bash
+make test
+~~~
+PASS: preserve executable input: ``make test``
+PASS: preserve executable input: Run `go test ./...` for M01.
+PASS: preserve executable input: Test Command: go test ./...
+PASS: preserve executable input: ~~~bash
+go test ./...
+~~~
+PASS: preserve executable input: ``go test ./...``
+PASS: preserve executable input: Run `cargo test` for M01.
+PASS: preserve executable input: Test Command: cargo test
+PASS: preserve executable input: ~~~bash
+cargo test
+~~~
+PASS: preserve executable input: ``cargo test``
+PASS: preserve executable input: Run `./scripts/check.sh --fast` for M01.
+PASS: preserve executable input: Test Command: ./scripts/check.sh --fast
+PASS: preserve executable input: ~~~bash
+./scripts/check.sh --fast
+~~~
+PASS: preserve executable input: ``./scripts/check.sh --fast``
+PASS: preserve executable input: Run `python3 "gate dir/check it.py" "two words"` for M01.
+PASS: preserve executable input: Test Command: python3 "gate dir/check it.py" "two words"
+PASS: preserve executable input: ~~~bash
+python3 "gate dir/check it.py" "two words"
+~~~
+PASS: preserve executable input: ``python3 "gate dir/check it.py" "two words"``
+PASS: preserve executable input: Run `bash 'gate dir/check two.sh' 'from bash'` for M01.
+PASS: preserve executable input: Test Command: bash 'gate dir/check two.sh' 'from bash'
+PASS: preserve executable input: ~~~bash
+bash 'gate dir/check two.sh' 'from bash'
+~~~
+PASS: preserve executable input: ``bash 'gate dir/check two.sh' 'from bash'``
+PASS: paths retained and nested pytest not run twice
+PASS: multiline fence and adjacent prose stay separated
+PASS: extractor function copies are byte-identical UTF-8
+SUMMARY: 89 passed, 0 failed
+PASS: all 261 sanitized incident rows retained
+PASS: only explicit roadmap, policy and complete approvals are pinned
+PASS: generic incident prose cannot create a missing original
+PASS: explicitly pinned log is read without recursively mining its content
+PASS: explicit missing authority blocks: missing-bare.md
+PASS: explicit missing authority blocks: __build-acceptance-missing-ad63260c1cbd4aabb6efb38cf99f5df9.md
+PASS: explicit missing authority blocks: nested-missing.md
+PASS: explicit missing authority blocks: missing-approval.md
+PASS: explicit missing authority blocks: policy.md
+PASS: explicit linked boundary and nested approvals pin exactly five originals
+PASS: explicit original pinned exactly once: old boundary.md
+PASS: explicit original pinned exactly once: current-boundary.md
+PASS: explicit original pinned exactly once: approval.md
+PASS: explicit original pinned exactly once: approvals/r3b3.md
+PASS: explicit original pinned exactly once: approvals.json
+PASS: linked boundary/approval remains a full read: current-boundary.md
+PASS: linked boundary/approval remains a full read: approval.md
+PASS: linked boundary/approval remains a full read: approvals/r3b3.md
+PASS: linked boundary/approval remains a full read: approvals.json
+PASS: structured approval scope_source promotes the design locator to a mandatory full read
+PASS: linked/structured missing authority fails closed: current-boundary.md
+PASS: linked/structured missing authority fails closed: plan-draft.md
+PASS: evidence contents never extend authority: evidence-notes.json
+PASS: both evidence locators keep evidence_only diagnostics: evidence-notes.json
+PASS: evidence contents never extend authority: EVIDENCE-NOTES.json
+PASS: both evidence locators keep evidence_only diagnostics: EVIDENCE-NOTES.json
+PASS: missing evidence remains informational
+SUMMARY: 27 passed, 0 failed
+SUMMARY: 3 toolbox PATH checks passed
+PASS: dt-build regression suite
+SUMMARY: 141 passed
+Shard 1: 290.256s; exit 0
+PASS: dt-build regression suite
+SUMMARY: 152 passed
+MODEL_SELECTION: fixture-chunk -> claude-sonnet-5 (routine-coding, effort medium): ordinary fixture verification logic; router: Explicit -Model override; router pick was claude-opus-5-5 (roster job coder lane claude)
+MODEL_SELECTION: adhoc-wrapper-prompt -> claude-sonnet-5 (routine-coding, effort medium): hardware worker rule fixture; router: Explicit -Model override; router pick was claude-opus-5-5 (roster job coder lane claude)
+MODEL_SELECTION: fixture-chunk -> claude-sonnet-5 (routine-coding, effort low): tier fixture; router: Explicit -Model override; router pick was claude-opus-5-5 (roster job coder lane claude)
+MODEL_SELECTION: fixture-chunk -> claude-sonnet-5 (routine-coding, effort medium): ordinary fixture implementation logic; router: Explicit -Model override; router pick was claude-opus-5-5 (roster job coder lane claude)
+WARNING: REPORT_CHANGED_FILES_MISMATCH: reported []; actual [CLAUDE.md]
+MODEL_SELECTION: fixture-chunk -> claude-sonnet-5 (routine-coding, effort medium): ordinary fixture verification logic; router: Explicit -Model override; router pick was claude-opus-5-5 (roster job coder lane claude)
+MODEL_SELECTION: fixture-chunk -> claude-sonnet-5 (routine-coding, effort medium): full context opt out fixture; router: Explicit -Model override; router pick was claude-opus-5-5 (roster job coder lane claude)
+MODEL_SELECTION: fixture-chunk -> claude-sonnet-5 (routine-coding, effort medium): missing rules fallback fixture; router: Explicit -Model override; router pick was claude-opus-5-5 (roster job coder lane claude)
+lean worker start skipped: DT_BUILD_RULES_NO_ROOT: /home/danny/.cache/e043b506/approval-rollover-2740/tmp/dt-build-regressions-2b7fdfece46848a5aff551f246c62cdc/missing-rule-root/CLAUDE.md not found
+Shard 2: 155.311s; exit 0
+SUMMARY: worker attempt headers: 140 passed; 0 failed
+UNICODE: codex success=True; prompt=True; answer=True; stream=True
+UNICODE: claude success=True; prompt=True; answer=True; stream=True
+PASS: dt-build regression suite
+SUMMARY: 93 passed
+ROUTER_ALERT_TEST_TRANSPORT_ACTIVE
+WARNING: DT_JOB_TEMP_RUN_FOLDER: use <project root>/.dt-build/adhoc/ for durable ad-hoc jobs, or pass -AllowTempRunFolder. Existing temp run folder accepted: /home/danny/.cache/e043b506/approval-rollover-2740/tmp/dt-build-regressions-4c2cfabf76014591990687babeb33f5f/selection-codex
+WARNING: DT_JOB_TEMP_RUN_FOLDER: use <project root>/.dt-build/adhoc/ for durable ad-hoc jobs, or pass -AllowTempRunFolder. Existing temp run folder accepted: /home/danny/.cache/e043b506/approval-rollover-2740/tmp/dt-build-regressions-4c2cfabf76014591990687babeb33f5f/selection-claude
+Shard 3: 170.428s; exit 0
+SUMMARY: 12 passed, 0 failed
+PASS: 33 boundary-ledger checks
+PASS: 14 accepted-chunk cleanup cases (all from non-repo cwd)
+PASS: review inputs; SUMMARY: 29 passed
+ok: generator exits 0
+ok: prints the output path
+ok: keeps root sections not excluded
+ok: drops Memory System and Routing Map
+ok: does not inline the root MEMORY.md import
+ok: lists root and scoped imports as not loaded
+ok: skips the workspace directory map
+ok: includes the scoped chain outermost first
+ok: unchanged rules regenerate byte-identically
+ok: regeneration reflects a source edit
+ok: missing root CLAUDE.md fails closed
+all passed
+PASS: dt-build regression suite
+SUMMARY: 124 passed
+..............................................
+----------------------------------------------------------------------
+Ran 46 tests in 249.881s
+OK
+Shard 4: 292.706s; exit 0
+PASS: expired fixture removal and recent/unrelated evidence retention
+PASS: child startup environment and runtime JIT profile isolation
+PASS: gates and briefs
+PASS: deterministic build verifies its published pair
+PASS: small authority set retains full-original bootstrap
+PASS: managed digest preference keeps every mandatory authorization read
+PASS: preferred digest reader verifies and emits full navigation digest
+PASS: recursive boundary references, bare relative approval paths and complete approvals are covered once
+PASS: current boundary, approvals and checkpoint always remain full reads
+PASS: awaiting message with overlong path candidates builds ({"verified":true,"mode":"originals","budget_state":"within_target","originals_discovered":5,"enumerated_originals":0,"unresolved_candidates":[{"source":"/home/danny/.cache/e043b506/approval-rollover-2740/tmp/authority-fixture-4dd9977fd19544f1bc221cf48488a60b/approvals.json","candidate":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/original.md","resolved":null,"reason":"non_authority_reference","required":false},{"source":"/home/danny/.cache/e043b506/approval-rollover-2740/tmp/authority-fixture-4dd9977fd19544f1bc221cf48488a60b/approvals.json","candidate":"segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/original.md","resolved":null,"reason":"non_authority_reference","required":false}],"markdown_chars":6167,"authority_chars":5626,"bootstrap_chars":11718,"budget_chars":32000,"ceiling_chars":96000,"deferred_original_bytes":75,"mandatory_full_read_bytes":5551,"manifest_sha256":"35992e86825b6675e1cf5b23e469e9ea851ef209098fd180fe9a4999896a2372","digest_path":"/home/danny/.cache/e043b506/approval-rollover-2740/tmp/authority-fixture-4dd9977fd19544f1bc221cf48488a60b/authority-digest.md","mandatory_paths":["/home/danny/.cache/e043b506/approval-rollover-2740/tmp/authority-fixture-4dd9977fd19544f1bc221cf48488a60b/_build-state.md","/home/danny/.cache/e043b506/approval-rollover-2740/tmp/authority-fixture-4dd9977fd19544f1bc221cf48488a60b/approval.md","/home/danny/.cache/e043b506/approval-rollover-2740/tmp/authority-fixture-4dd9977fd19544f1bc221cf48488a60b/approvals.json","/home/danny/.cache/e043b506/approval-rollover-2740/tmp/authority-fixture-4dd9977fd19544f1bc221cf48488a60b/approvals/r3b3.md","/home/danny/.cache/e043b506/approval-rollover-2740/tmp/authority-fixture-4dd9977fd19544f1bc221cf48488a60b/current-boundary.md"]})
+PASS: awaiting message with overlong path candidates verifies
+PASS: overlong awaiting candidate is unresolved and not required
+PASS: overlong awaiting candidate is unresolved and not required
+PASS: valid approval still resolves alongside overlong prose
+PASS: missing required approval still fails closed alongside overlong prose
+PASS: restored approval fixture builds
+PASS: every original has a hash, byte size, kind and mechanical extract
+PASS: operator adds an evidence note after digest build
+PASS: evidence add preserves verification and byte-identical digest JSON
+PASS: checkpoint literal evidence locator builds
+PASS: literal evidence file is excluded with evidence_only diagnostic
+PASS: named evidence changes never invalidate or rewrite digest
+PASS: rebuilding after evidence changes publishes byte-identical JSON
+PASS: boundary literal evidence locator is informational
+PASS: boundary discovery excludes case-insensitive evidence leaf without reading its data
+PASS: missing named evidence remains informational
+PASS: normal operator note still changes pinned authority coverage
+PASS: normal operator note changes rebuilt digest JSON
+PASS: editing existing normal notes still invalidates pinned hash
+PASS: action reader emits the complete original, including non-operative detail
+PASS: operator resume and cursor changes leave authority verification intact
+PASS: checkpoint authority changes still fail closed
+PASS: changed original fails verification closed
+PASS: stale authority stops action-time reading
+PASS: bootstrap fallback reads changed original in full
+PASS: large inherited authority uses the verified budget path
+PASS: digest plus mandatory originals fits the authority bootstrap budget
+PASS: missing original fails closed
+PASS: re-pinned manifest omitting a checkpoint original still fails coverage
+PASS: digest content tampering is rejected
+PASS: re-pinning a forged digest cannot change the mechanical extracts
+PASS: manifest content is hash pinned
+PASS: context wall forces digest routing even with a small set
+PASS: digest reader emits the verified index in full
+PASS: read-authority-original.ps1 remains allowed despite a prior authority wall
+PASS: read-authority-original.ps1 requires handoff at the hard wall
+PASS: read-authority-digest.ps1 remains allowed despite a prior authority wall
+PASS: read-authority-digest.ps1 requires handoff at the hard wall
+PASS: soft-over current authority proceeds with a visible JSON warning
+PASS: soft-over Markdown header visibly warns and requires observed transcript confirmation
+PASS: soft-over never omits or truncates mandatory current authority
+PASS: manifest records both current budget constants
+PASS: verifier rejects repinned mismatching budget_chars
+PASS: verifier rejects repinned mismatching ceiling_chars
+PASS: exactly 32000 chars proceeds with within_target
+PASS: independent verifier accepts exactly 32000 chars
+PASS: owned cursor crosses soft target without invalidating authority or stopping
+PASS: digest reader renders current warning without adding bootstrap characters
+PASS: exactly 32001 chars proceeds with over_target
+PASS: independent verifier accepts exactly 32001 chars
+PASS: exactly 96000 chars proceeds with over_target
+PASS: independent verifier accepts exactly 96000 chars
+PASS: hard-over stops with exact count and actionable operator recovery
+PASS: independent verifier also stops above hard ceiling
+PASS: entry contract names budget, action-time originals and script-only authorship
+PASS: FS-95: local work never stops, lifecycle records are not byte-pinned, rolls run only past the soft target
+PASS: ninety-nine authority originals build and verify without full bootstrap reads
+PASS: ninety-nine-source mechanical index remains within bootstrap budget
+PASS: ninety-nine-source digest survives the operator resume field changes
+PASS: explicitly named overlong original remains resolved for fail-closed validation
+PASS: overlong leaf below a real source directory remains a required original
+PASS: absolute overlong original remains resolved for fail-closed validation
+PASS: sanitized compressed live checkpoint builds externally in DryRun
+PASS: structured chain covers STOP four plus inherited ninety-five and ten supplements exactly
+PASS: DryRun writes neither digest nor pin in source run
+PASS: non-authority absent evidence is reported without failing the build
+PASS: Markdown diagnostics retains every unresolved non-authority candidate
+PASS: glued solelyRUN resolves to the real standing notes
+PASS: directory-inherited comma siblings resolve all four metadata records
+PASS: compressed path table fits budget while retaining large inherited originals
+PASS: forward alias references resolve recursively with spaces preserved
+PASS: relative alias values retain embedded spaces to end of their list item
+PASS: brace list expands to four distinct known-alias file paths
+PASS: verifier accepts the external digest location
+PASS: independent Markdown path decoder reconstructs all 109 manifest originals exactly
+PASS: repinning cannot conceal an unresolved candidate diagnostic
+PASS: DryRun requires an explicit external destination
+PASS: DryRun rejects writes anywhere under the source run
+PASS: DryRun resolves junctions before rejecting disguised source-run output
+PASS: missing mandatory current approvals fail closed even without a literal checkpoint locator
+PASS: missing enumerated or checkpoint-required originals fail closed
+PASS: failure diagnostics reports both missing inherited originals and the missing named current original
+PASS: declared source-count mismatch fails closed
+PASS: cyclic alias definitions fail closed without an unbounded resolver loop
+PASS: ordinary or ambiguous path fails closed: 123dd456
+PASS: missing original remains required: 123dd456
+PASS: ordinary or ambiguous path fails closed: 123DD456
+PASS: missing original remains required: 123DD456
+PASS: ordinary or ambiguous path fails closed: 123mm456
+PASS: missing original remains required: 123mm456
+PASS: ordinary or ambiguous path fails closed: 123MM456
+PASS: missing original remains required: 123MM456
+PASS: ordinary or ambiguous path fails closed: 123yyyy456
+PASS: missing original remains required: 123yyyy456
+PASS: ordinary or ambiguous path fails closed: 123YYYY456
+PASS: missing original remains required: 123YYYY456
+PASS: ordinary or ambiguous path fails closed: ordinaryword
+PASS: missing original remains required: ordinaryword
+PASS: ordinary or ambiguous path fails closed: dd
+PASS: missing original remains required: dd
+PASS: ordinary or ambiguous path fails closed: mm
+PASS: missing original remains required: mm
+PASS: ordinary or ambiguous path fails closed: yyyy
+PASS: missing original remains required: yyyy
+PASS: ordinary or ambiguous path fails closed: xDDx
+PASS: missing original remains required: xDDx
+PASS: ordinary or ambiguous path fails closed: éDDé
+PASS: missing original remains required: éDDé
+PASS: ordinary or ambiguous path fails closed: 文MM文
+PASS: missing original remains required: 文MM文
+PASS: ordinary or ambiguous path fails closed: 123{456}789
+PASS: missing original remains required: 123{456}789
+PASS: ordinary or ambiguous path fails closed: prefixyyyy-mm-ddsuffix
+PASS: missing original remains required: prefixyyyy-mm-ddsuffix
+PASS: ordinary or ambiguous path fails closed: prefixyyyymmddsuffix
+PASS: missing original remains required: prefixyyyymmddsuffix
+PASS: ordinary or ambiguous path fails closed: prefixYYYYMMDDsuffix
+PASS: missing original remains required: prefixYYYYMMDDsuffix
+PASS: ordinary or ambiguous path fails closed: unpaired<date
+PASS: missing original remains required: unpaired<date
+PASS: ordinary or ambiguous path fails closed: unpaired>date
+PASS: missing original remains required: unpaired>date
+PASS: explicit template remains recognized: YYYY/MM/DD/original.md
+PASS: explicit template remains recognized: YYYY-MM-DD/original.md
+PASS: explicit template remains recognized: <date>/original.md
+PASS: explicit template remains recognized: {DD}/original.md
+PASS: explicit template remains recognized: {YYYY}/{MM}/{DD}/original.md
+PASS: explicit template remains recognized: {YYYY-MM-DD}/original.md
+PASS: explicit template remains recognized: raw/<machine>/<tool>/<session_id>.jsonl
+PASS: explicit template remains recognized: digests/<machine>/<workstation>/<YYYY-MM-DD>_<session_id>.md
+PASS: explicit template remains recognized: ~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl
+PASS: explicit template remains recognized: sessions/*.json
+PASS: explicit template remains recognized: {date}/original.md
+PASS: explicit template remains recognized: {session_id}.md
+PASS: explicit template remains recognized: {_session-id}/original.md
+PASS: explicit template remains recognized: yyyy-mm-dd/original.md
+PASS: explicit template remains recognized: logs/yyyy-mm-dd.md
+PASS: explicit template remains recognized: yyyy/mm/dd/original.md
+PASS: explicit template remains recognized: logs/yyyy/mm/dd.md
+PASS: explicit template remains recognized: YYYYMMDD/original.md
+PASS: explicit template remains recognized: YYYYMMDD.md
+PASS: explicit template remains recognized: yyyymmdd/original.md
+PASS: explicit template remains recognized: yyyymmdd.md
+PASS: waived path builds: IDs/AB-DD-01/original.md
+PASS: coordinator read names waived path and rule: IDs/AB-DD-01/original.md
+PASS: waived path builds: docs/MM/spec.md
+PASS: coordinator read names waived path and rule: docs/MM/spec.md
+PASS: waived path builds: docs/YYYY/spec.md
+PASS: coordinator read names waived path and rule: docs/YYYY/spec.md
+PASS: waived path builds: <word>/original.md
+PASS: coordinator read names waived path and rule: <word>/original.md
+PASS: waived path builds: docs/*.md
+PASS: coordinator read names waived path and rule: docs/*.md
+PASS: waived path builds: docs/?.md
+PASS: coordinator read names waived path and rule: docs/?.md
+PASS: waived path builds: {session_id}.md
+PASS: coordinator read names waived path and rule: {session_id}.md
+PASS: waived path builds: logs/yyyy-mm-dd.md
+PASS: coordinator read names waived path and rule: logs/yyyy-mm-dd.md
+PASS: digest filename suffix does not waive an ordinary original
+PASS: prose tokens do not mask a missing absolute named original
+PASS: prose token skipped exactly once: D:\Claude\sessions\*.json
+PASS: prose token skipped exactly once: skills\dt-roadmap\references\roadmap-schema.md
+PASS: prose token skipped exactly once: ~\.codex\sessions\YYYY\MM\DD\rollout-*.jsonl
+PASS: prose token skipped exactly once: 00_Resources\ops-conventions.md
+PASS: prose token skipped exactly once: raw\<machine>\<tool>\<session_id>.jsonl
+PASS: prose token skipped exactly once: digests\<machine>\<workstation>\<YYYY-MM-DD>_<session_id>.md
+PASS: only the genuinely missing absolute original is required
+PASS: six prose tokens permit inventory once the genuine original exists
+PASS: missing source-relative original under a real directory fails closed
+PASS: missing bare artifact names in a design document do not block the inventory
+PASS: bare artifact name in a design document skipped as non-authority: index.json
+PASS: bare artifact name in a design document skipped as non-authority: requirements-dev.txt
+PASS: bare artifact name in a design document skipped as non-authority: open-sessions.json
+PASS: remote evidence is not a local original: Evidence: /etc/cloudflared/config.yml on CT105.
+PASS: remote evidence waiver is explicit in diagnostics
+PASS: remote evidence is not a local original: Evidence: `/etc/cloudflared/config.yml` on CT105.
+PASS: remote evidence waiver is explicit in diagnostics
+PASS: remote evidence is not a local original: CT105: `/etc/cloudflared/config.yml`.
+PASS: remote evidence waiver is explicit in diagnostics
+PASS: local or explicitly required planning original stays fail-closed: Read local original: `/home/danny/.cache/e043b506/approval-rollover-2740/tmp/authority-fixture-4dd9977fd19544f1bc221cf48488a60b/prose-tokens/genuinely-missing-original.md` on CT105.
+PASS: local or explicitly required planning original stays fail-closed: Read governing original: `/etc/ai90-missing/original.md` IN FULL on CT105.
+PASS: local or explicitly required planning original stays fail-closed: Read original: `/etc/ai90-missing/original.md` on CT105.
+PASS: local or explicitly required planning original stays fail-closed: Local original: `/etc/ai90-missing/original.md`. Evidence is on CT105.
+PASS: remote qualifier is independent of local file existence
+PASS: explicit full-read original overrides a host qualifier outside the local planning root
+PASS: deleted explicit original outside planning root fails closed
+PASS: host-qualified checkpoint authority still fails closed
+PASS: bare artifact name in a milestone brief is not a named original
+PASS: absolute path candidate stops at another extension instead of spanning prose
+PASS: absolute paths with spaces still resolve whole
+PASS: missing bare name outside a design document still fails closed
+PASS: contextual source files stay pinned without resolving incidental citations
+PASS: conditional stage output is found as navigation
+PASS: a separate read of the same decision path remains required
+PASS: an original separately named from governing policy fails closed even when cited as historical evidence
+PASS: a directly named context source itself still fails closed if missing
+PASS: unquoted POSIX path with a space resolves whole (/home/danny/.cache/e043b506/approval-rollover-2740/tmp/authority-fixture-4dd9977fd19544f1bc221cf48488a60b/Home Server/design/roadmap.md)
+PASS: single-quoted, backticked and double-quoted spaced paths are explicit and whole
+PASS: a spaced POSIX match through a missing directory falls back instead of spanning prose
+PASS: an apostrophe inside a word never opens a single-quoted path
+PASS: two POSIX paths on one line stay separate
+PASS: Linux spaced checkpoint path and in-flight bootstrap pointer are both pinned originals ({"verified":true,"mode":"originals","budget_state":"within_target","originals_discovered":3,"enumerated_originals":0,"unresolved_candidates":[],"markdown_chars":703,"authority_chars":1107,"bootstrap_chars":1779,"budget_chars":32000,"ceiling_chars":96000,"deferred_original_bytes":31,"mandatory_full_read_bytes":1076,"manifest_sha256":"235fec750693324f4b0cc6b01f960031ef80b0b1b94358638fd7034fcc81efb2","digest_path":"/home/danny/.cache/e043b506/approval-rollover-2740/tmp/authority-fixture-4dd9977fd19544f1bc221cf48488a60b/Home Server/run/authority-digest.md","mandatory_paths":["/home/danny/.cache/e043b506/approval-rollover-2740/tmp/authority-fixture-4dd9977fd19544f1bc221cf48488a60b/Home Server/design/_build-state.md","/home/danny/.cache/e043b506/approval-rollover-2740/tmp/authority-fixture-4dd9977fd19544f1bc221cf48488a60b/Home Server/run/approvals.json","/home/danny/.cache/e043b506/approval-rollover-2740/tmp/authority-fixture-4dd9977fd19544f1bc221cf48488a60b/Home Server/run/stop-record.md"]})
+PASS: no candidate is split at the space in Home Server
+PASS: a coordinator rotation that rewrites progress, in-flight, git, evidence and next step still verifies ({"verified":true,"mode":"originals","budget_state":"within_target","originals_discovered":3,"enumerated_originals":0,"unresolved_candidates":[],"markdown_chars":703,"authority_chars":1154,"bootstrap_chars":1826,"budget_chars":32000,"ceiling_chars":96000,"deferred_original_bytes":31,"mandatory_full_read_bytes":1123,"manifest_sha256":"235fec750693324f4b0cc6b01f960031ef80b0b1b94358638fd7034fcc81efb2","digest_path":"/home/danny/.cache/e043b506/approval-rollover-2740/tmp/authority-fixture-4dd9977fd19544f1bc221cf48488a60b/Home Server/run/authority-digest.md","mandatory_paths":["/home/danny/.cache/e043b506/approval-rollover-2740/tmp/authority-fixture-4dd9977fd19544f1bc221cf48488a60b/Home Server/design/_build-state.md","/home/danny/.cache/e043b506/approval-rollover-2740/tmp/authority-fixture-4dd9977fd19544f1bc221cf48488a60b/Home Server/run/approvals.json","/home/danny/.cache/e043b506/approval-rollover-2740/tmp/authority-fixture-4dd9977fd19544f1bc221cf48488a60b/Home Server/run/stop-record.md"]})
+PASS: the digest reader accepts the rotated checkpoint
+PASS: an edited Restrictions line still fails closed
+PASS: an edited bootstrap pointer inside a state section still fails closed
+PASS: a new unknown section fails closed
+PASS: authority text drops rotating state and keeps restrictions and aliases
+SUMMARY: 217 passed
+SUMMARY: 330 passed, 0 failed
+PASS: readonly evidence suite
+PASS: dt-build regression suite
+SUMMARY: 20 passed
+.................................................
+----------------------------------------------------------------------
+Ran 49 tests in 28.427s
+OK
+Shard 5: 157.267s; exit 0
+System.Threading.Tasks.VoidTaskResult
+SUMMARY: 160 passed, 0 failed
+PASS: unknown named parameter is refused (cannot be found that matches parameter name)
+PASS: unknown named parameter leaves every run-folder file unchanged
+PASS: unknown switch is refused (cannot be found that matches parameter name)
+PASS: unknown switch leaves every run-folder file unchanged
+PASS: extra positional token is refused (positional parameter cannot be found)
+PASS: extra positional token leaves every run-folder file unchanged
+PASS: unquoted multi-word reason is refused (positional parameter cannot be found)
+PASS: unquoted multi-word reason leaves every run-folder file unchanged
+PASS: Decline on resume is refused (DT_JOB_USAGE: -\w+ applies only to)
+PASS: Decline on resume leaves every run-folder file unchanged
+PASS: Decline on note is refused (DT_JOB_USAGE: -\w+ applies only to)
+PASS: Decline on note leaves every run-folder file unchanged
+PASS: Decline on status is refused (DT_JOB_USAGE: -\w+ applies only to)
+PASS: Decline on status leaves every run-folder file unchanged
+PASS: Decline on hold is refused (DT_JOB_USAGE: -\w+ applies only to)
+PASS: Decline on hold leaves every run-folder file unchanged
+PASS: Operation on resume is refused (DT_JOB_USAGE: -\w+ applies only to)
+PASS: Operation on resume leaves every run-folder file unchanged
+PASS: Clear on approve is refused (DT_JOB_USAGE: -\w+ applies only to)
+PASS: Clear on approve leaves every run-folder file unchanged
+PASS: Seq on approve is refused (DT_JOB_USAGE: -\w+ applies only to)
+PASS: Seq on approve leaves every run-folder file unchanged
+PASS: invalid verb is refused (ValidateSet|does not belong to the set)
+PASS: invalid verb leaves every run-folder file unchanged
+PASS: no refusal created an approval queue
+PASS: Reason on start refuses and preserves every run byte
+PASS: Reason on requeue refuses and preserves every run byte
+PASS: Reason on status refuses and preserves every run byte
+PASS: Reason on wait refuses and preserves every run byte
+PASS: Reason on cancel refuses and preserves every run byte
+PASS: Reason on reconcile refuses and preserves every run byte
+PASS: Reason on lease refuses and preserves every run byte
+PASS: Reason on register-run refuses and preserves every run byte
+PASS: Reason on unregister-run refuses and preserves every run byte
+PASS: Reason on pin refuses and preserves every run byte
+PASS: Reason on consume refuses and preserves every run byte
+PASS: Reason on await-danny refuses and preserves every run byte
+PASS: Reason on delegate refuses and preserves every run byte
+PASS: Reason on note refuses and preserves every run byte
+PASS: Reason on resume refuses and preserves every run byte
+PASS: Reason on finish refuses and preserves every run byte
+PASS: Reason on mark-bootstrap refuses and preserves every run byte
+PASS: Reason on irreversible refuses and preserves every run byte
+PASS: Reason on tree-hash refuses and preserves every run byte
+PASS: Reason on can-reuse refuses and preserves every run byte
+PASS: Reason on capabilities refuses and preserves every run byte
+PASS: operator entry: unknown named parameter refuses without writes
+PASS: operator entry: unknown switch refuses without writes
+PASS: operator entry: extra positional token refuses without writes
+PASS: operator entry: unquoted multi-word reason refuses without writes
+PASS: operator entry: Decline on resume refuses without writes
+PASS: operator entry: Decline on note refuses without writes
+PASS: operator entry: Decline on status refuses without writes
+PASS: operator entry: Decline on hold refuses without writes
+PASS: operator entry: Operation on resume refuses without writes
+PASS: operator entry: Clear on approve refuses without writes
+PASS: operator entry: Seq on approve refuses without writes
+PASS: operator entry: Reason on note refuses without writes
+PASS: operator entry: Reason on delegate refuses without writes
+PASS: operator entry: Reason on resume refuses without writes
+PASS: operator entry: invalid combination note -Message fixture -RunId ignored refuses without writes
+PASS: operator entry: invalid combination note -Message fixture -BuildStatePath /home/danny/.cache/e043b506/approval-rollover-2740/tmp/control-compat-d606756269904aeb8a004f4f4e53c7f3/strict/_build-state.md refuses without writes
+PASS: operator entry: invalid combination note -Message fixture -NoteId  refuses without writes
+PASS: operator entry: invalid combination note -Clear -Message ignored refuses without writes
+PASS: operator entry: invalid combination hold -Operation pick-option -Clear -Reason ignored refuses without writes
+PASS: operator entry: invalid combination delegate -Clear -Delegate ignored refuses without writes
+PASS: positional, named and colon-bound verbs still bind
+PASS: -Host and -Pid aliases still bind under strict binding
+PASS: start forwards -ArgumentList under strict binding
+PASS: immediate approve echoes decision, trimmed reason, actor and boundary
+PASS: immediate approve persists the same reason, actor and contract it echoes
+PASS: immediate approve releases the boundary
+PASS: repeat approve is idempotent and echoes the persisted reason
+PASS: repeat approve records nothing new
+PASS: repeat approve with a different option is refused without writes
+PASS: decline after an applied approval is refused, never reported as approved
+PASS: decline echoes decision=declined, trimmed reason and actor
+PASS: decline persists on the boundary and records no approval
+PASS: decline leaves the run stopped
+PASS: a second decline keeps the first on the record
+PASS: a later explicit approval overrules and preserves the decline
+PASS: decline entry forwards exact choice without shell interpretation
+PASS: supported entry resolves the canonical sibling through a skill directory link
+PASS: queued approve echoes decision, reason and actor
+PASS: queued receipt persists the echoed reason and actor
+PASS: repeat queued approve echoes the original receipt and writes nothing
+PASS: queued approve with a different option is refused without writes
+PASS: consumed queued approval keeps the exact option and actor
+PASS: approve after consumption is idempotent and echoes the consumed reason
+PASS: decline withdraws the queued approval and keeps it on the record
+PASS: withdrawn approval never applies after the coordinator exits
+PASS: canonical capabilities is side effect free across all disposable files
+PASS: capabilities reports contract, path and hash of the running copy
+PASS: stale copy fails the capability preflight without any write
+PASS: supported entry refuses stale approve -Decline -Reason before running approve; ALL disposable files byte-identical
+PASS: operator preflight refuses invalid control_contract without running control or writing
+PASS: operator preflight refuses invalid decline without running control or writing
+PASS: operator preflight refuses invalid persists_reason without running control or writing
+PASS: operator preflight refuses invalid strict_binding without running control or writing
+PASS: operator preflight refuses invalid script_path without running control or writing
+PASS: operator preflight refuses invalid sha256 without running control or writing
+PASS: operator preflight refuses invalid string_flag without running control or writing
+PASS: operator entry preserves worker authority refusal and every disposable byte
+passed=103 failed=0
+PASS: dt-build regression suite
+SUMMARY: 62 passed
+FAILED COMMAND (exit=124): pwsh -NoProfile -File tests/slow.ps1
+STDOUT: /home/danny/.cache/e043b506/logs/d73254f1c4d44abcbc82d84a1f72a4a8/stdout.log
+STDERR: /home/danny/.cache/e043b506/logs/d73254f1c4d44abcbc82d84a1f72a4a8/stderr.log
+FAILED COMMAND (exit=124): pwsh -NoProfile -File tests/slow.ps1
+STDOUT: /home/danny/.cache/e043b506/logs/c1216660686041e9ba417222c0ce4716/stdout.log
+STDERR: /home/danny/.cache/e043b506/logs/c1216660686041e9ba417222c0ce4716/stderr.log
+ACCEPTANCE BLOCKED: M02; see JSON blockers and command log paths.
+Shard 6: 268.564s; exit 0
+Shard logs: /home/danny/.cache/e043b506/approval-rollover-2740/tmp/dt-test-shards-e4a486c73d4f45b5a2d004beb5ab3b33

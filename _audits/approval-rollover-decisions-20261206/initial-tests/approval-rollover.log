@@ -1,0 +1,19 @@
+PASS: oversized fixture publishes a digest but refuses bootstrap
+PASS: fixture exceeds bootstrap ceiling before rollover
+PASS: prepare without STOP
+PASS: snapshot preserves every original byte
+PASS: only closed consumed approvals extracted; identical reasons deduplicated
+PASS: standing rule from a closed approval is carried verbatim
+PASS: compose
+PASS: deduplicated reasons retain every operation scope in mandatory headings
+PASS: preview
+PASS: preview under ceiling explicitly requires independent review before install
+PASS: preview changes neither lifecycle record nor checkpoint
+PASS: awaited approval never archived or changed
+PASS: unconsumed and awaited-operation receipts remain complete
+PASS: archival requires independent review even with no drops
+Exception: /home/danny/Claude/_Claude-Workspace/Skill Creation/danny-skills-approval-rollover-decisions/skills/dt-build/scripts/tests/test-approval-rollover.ps1:14
+Line |
+  14 |  … ring]$Label) { if (-not $Value) { throw "ASSERT_FAIL: $Label" }; $scr …
+     |                                      ~~~~~~~~~~~~~~~~~~~~~~~~~~~
+     | ASSERT_FAIL: drop without evidence refused

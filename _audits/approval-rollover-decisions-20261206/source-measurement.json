@@ -1,0 +1,28 @@
+{
+  "bootstrap_chars": 93949,
+  "markdown_chars": 15826,
+  "checkpoint_chars": 7736,
+  "mandatory_chars": 70387,
+  "records": [
+    {
+      "path": "/home/danny/.cache/e043b506/runcopy3/approvals.json",
+      "chars": 28384
+    },
+    {
+      "path": "/home/danny/.cache/e043b506/runcopy3/authority-rollover/approval-recovery-open-2731/current-authority.md",
+      "chars": 33351
+    },
+    {
+      "path": "/home/danny/.cache/e043b506/runcopy3/build-plan.md",
+      "chars": 1014
+    },
+    {
+      "path": "/home/danny/.cache/e043b506/runcopy3/build-state.md",
+      "chars": 1261
+    },
+    {
+      "path": "/home/danny/.cache/e043b506/runcopy3/operator-notes.json",
+      "chars": 6377
+    }
+  ]
+}

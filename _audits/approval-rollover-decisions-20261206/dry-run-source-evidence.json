@@ -1,0 +1,11 @@
+{
+  "run_copy": "/home/danny/.cache/e043b506/runcopy3",
+  "live_run_writes": false,
+  "source_hashes": {
+    "/home/danny/.cache/e043b506/runcopy3/approvals.json": "2f3b6409c7ce8a5d4b8d4b1e61776e7399d2900781d767c7e55f69278972550d",
+    "/home/danny/.cache/e043b506/runcopy3/authority-rollover/approval-recovery-open-2731/current-authority.md": "1bc14ecdd5b51694f65cf99a070410543c6381d9ad662210bd7d99bd041b3618"
+  },
+  "checkpoint_sha256": "b30c0552d2fbabe94b1c6ddc9eb712861ce8ffe126ac22a1bd6c814d93f67934",
+  "review_executed": false,
+  "installed": false
+}

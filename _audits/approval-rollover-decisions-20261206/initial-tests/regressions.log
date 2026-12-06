@@ -1,0 +1,415 @@
+PASS: oversized fixture publishes a digest but refuses bootstrap
+PASS: fixture exceeds bootstrap ceiling before rollover
+PASS: prepare without STOP
+PASS: snapshot preserves every original byte
+PASS: only closed consumed approvals extracted; identical reasons deduplicated
+PASS: standing rule from a closed approval is carried verbatim
+PASS: compose
+PASS: deduplicated reasons retain every operation scope in mandatory headings
+PASS: preview
+PASS: preview under ceiling explicitly requires independent review before install
+PASS: preview changes neither lifecycle record nor checkpoint
+PASS: awaited approval never archived or changed
+PASS: unconsumed and awaited-operation receipts remain complete
+PASS: archival requires independent review even with no drops
+Exception: /home/danny/Claude/_Claude-Workspace/Skill Creation/danny-skills-approval-rollover-decisions/skills/dt-build/scripts/tests/test-approval-rollover.ps1:14
+Line |
+  14 |  … ring]$Label) { if (-not $Value) { throw "ASSERT_FAIL: $Label" }; $scr …
+     |                                      ~~~~~~~~~~~~~~~~~~~~~~~~~~~
+     | ASSERT_FAIL: drop without evidence refused
+ASSERT_FAIL: acceptance regression helper test-approval-rollover.ps1
+Regression failure artifacts: /home/danny/.cache/e043b506/approval-rollover-2740/tmp/dt-build-regressions-574978e284fe48ceba4810609c9e9168
+#< CLIXML
+<Objs Version="1.1.0.1" xmlns="http://schemas.microsoft.com/powershell/2004/04"><S S="Error">Exception: /home/danny/Claude/_Claude-Workspace/Skill Creation/danny-skills-approval-rollover-decisions/skills/dt-build/scripts/test-dt-build-regressions.ps1:24_x000A_</S><S S="Error">Line |_x000A_</S><S S="Error">  24 |          throw "ASSERT_FAIL: $Message"_x000A_</S><S S="Error">     |          ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~_x000A_</S><S S="Error">     | ASSERT_FAIL: acceptance regression helper test-approval-rollover.ps1_x000A_</S></Objs>
+Shard 1: 9.997s; exit 1
+PASS: dt-build regression suite
+SUMMARY: 152 passed
+MODEL_SELECTION: fixture-chunk -> claude-sonnet-5 (routine-coding, effort medium): ordinary fixture verification logic; router: Explicit -Model override; router pick was claude-opus-5-5 (roster job coder lane claude)
+MODEL_SELECTION: adhoc-wrapper-prompt -> claude-sonnet-5 (routine-coding, effort medium): hardware worker rule fixture; router: Explicit -Model override; router pick was claude-opus-5-5 (roster job coder lane claude)
+MODEL_SELECTION: fixture-chunk -> claude-sonnet-5 (routine-coding, effort low): tier fixture; router: Explicit -Model override; router pick was claude-opus-5-5 (roster job coder lane claude)
+MODEL_SELECTION: fixture-chunk -> claude-sonnet-5 (routine-coding, effort medium): ordinary fixture implementation logic; router: Explicit -Model override; router pick was claude-opus-5-5 (roster job coder lane claude)
+WARNING: REPORT_CHANGED_FILES_MISMATCH: reported []; actual [CLAUDE.md]
+MODEL_SELECTION: fixture-chunk -> claude-sonnet-5 (routine-coding, effort medium): ordinary fixture verification logic; router: Explicit -Model override; router pick was claude-opus-5-5 (roster job coder lane claude)
+MODEL_SELECTION: fixture-chunk -> claude-sonnet-5 (routine-coding, effort medium): full context opt out fixture; router: Explicit -Model override; router pick was claude-opus-5-5 (roster job coder lane claude)
+MODEL_SELECTION: fixture-chunk -> claude-sonnet-5 (routine-coding, effort medium): missing rules fallback fixture; router: Explicit -Model override; router pick was claude-opus-5-5 (roster job coder lane claude)
+lean worker start skipped: DT_BUILD_RULES_NO_ROOT: /home/danny/.cache/e043b506/approval-rollover-2740/tmp/dt-build-regressions-60160f17450b48ec96978a449c50347e/missing-rule-root/CLAUDE.md not found
+Shard 2: 149.822s; exit 0
+SUMMARY: worker attempt headers: 140 passed; 0 failed
+UNICODE: codex success=True; prompt=True; answer=True; stream=True
+UNICODE: claude success=True; prompt=True; answer=True; stream=True
+PASS: dt-build regression suite
+SUMMARY: 93 passed
+ROUTER_ALERT_TEST_TRANSPORT_ACTIVE
+WARNING: DT_JOB_TEMP_RUN_FOLDER: use <project root>/.dt-build/adhoc/ for durable ad-hoc jobs, or pass -AllowTempRunFolder. Existing temp run folder accepted: /home/danny/.cache/e043b506/approval-rollover-2740/tmp/dt-build-regressions-2cb369e3ffd74d4d924a5381cd191eac/selection-codex
+WARNING: DT_JOB_TEMP_RUN_FOLDER: use <project root>/.dt-build/adhoc/ for durable ad-hoc jobs, or pass -AllowTempRunFolder. Existing temp run folder accepted: /home/danny/.cache/e043b506/approval-rollover-2740/tmp/dt-build-regressions-2cb369e3ffd74d4d924a5381cd191eac/selection-claude
+Shard 3: 168.199s; exit 0
+SUMMARY: 12 passed, 0 failed
+PASS: 33 boundary-ledger checks
+PASS: 14 accepted-chunk cleanup cases (all from non-repo cwd)
+PASS: review inputs; SUMMARY: 29 passed
+ok: generator exits 0
+ok: prints the output path
+ok: keeps root sections not excluded
+ok: drops Memory System and Routing Map
+ok: does not inline the root MEMORY.md import
+ok: lists root and scoped imports as not loaded
+ok: skips the workspace directory map
+ok: includes the scoped chain outermost first
+ok: unchanged rules regenerate byte-identically
+ok: regeneration reflects a source edit
+ok: missing root CLAUDE.md fails closed
+all passed
+PASS: dt-build regression suite
+SUMMARY: 124 passed
+..............................................
+----------------------------------------------------------------------
+Ran 46 tests in 242.314s
+OK
+Shard 4: 285.242s; exit 0
+PASS: expired fixture removal and recent/unrelated evidence retention
+PASS: child startup environment and runtime JIT profile isolation
+PASS: gates and briefs
+PASS: deterministic build verifies its published pair
+PASS: small authority set retains full-original bootstrap
+PASS: managed digest preference keeps every mandatory authorization read
+PASS: preferred digest reader verifies and emits full navigation digest
+PASS: recursive boundary references, bare relative approval paths and complete approvals are covered once
+PASS: current boundary, approvals and checkpoint always remain full reads
+PASS: awaiting message with overlong path candidates builds ({"verified":true,"mode":"originals","budget_state":"within_target","originals_discovered":5,"enumerated_originals":0,"unresolved_candidates":[{"source":"/home/danny/.cache/e043b506/approval-rollover-2740/tmp/authority-fixture-5003550ce67343828c0185c030902085/approvals.json","candidate":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/original.md","resolved":null,"reason":"non_authority_reference","required":false},{"source":"/home/danny/.cache/e043b506/approval-rollover-2740/tmp/authority-fixture-5003550ce67343828c0185c030902085/approvals.json","candidate":"segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/original.md","resolved":null,"reason":"non_authority_reference","required":false}],"markdown_chars":6167,"authority_chars":5626,"bootstrap_chars":11718,"budget_chars":32000,"ceiling_chars":96000,"deferred_original_bytes":75,"mandatory_full_read_bytes":5551,"manifest_sha256":"35e51967c93c826bdbb4ff8a7ea030a50988bef433e93767c71e7e8d7c85b9a1","digest_path":"/home/danny/.cache/e043b506/approval-rollover-2740/tmp/authority-fixture-5003550ce67343828c0185c030902085/authority-digest.md","mandatory_paths":["/home/danny/.cache/e043b506/approval-rollover-2740/tmp/authority-fixture-5003550ce67343828c0185c030902085/_build-state.md","/home/danny/.cache/e043b506/approval-rollover-2740/tmp/authority-fixture-5003550ce67343828c0185c030902085/approval.md","/home/danny/.cache/e043b506/approval-rollover-2740/tmp/authority-fixture-5003550ce67343828c0185c030902085/approvals.json","/home/danny/.cache/e043b506/approval-rollover-2740/tmp/authority-fixture-5003550ce67343828c0185c030902085/approvals/r3b3.md","/home/danny/.cache/e043b506/approval-rollover-2740/tmp/authority-fixture-5003550ce67343828c0185c030902085/current-boundary.md"]})
+PASS: awaiting message with overlong path candidates verifies
+PASS: overlong awaiting candidate is unresolved and not required
+PASS: overlong awaiting candidate is unresolved and not required
+PASS: valid approval still resolves alongside overlong prose
+PASS: missing required approval still fails closed alongside overlong prose
+PASS: restored approval fixture builds
+PASS: every original has a hash, byte size, kind and mechanical extract
+PASS: operator adds an evidence note after digest build
+PASS: evidence add preserves verification and byte-identical digest JSON
+PASS: checkpoint literal evidence locator builds
+PASS: literal evidence file is excluded with evidence_only diagnostic
+PASS: named evidence changes never invalidate or rewrite digest
+PASS: rebuilding after evidence changes publishes byte-identical JSON
+PASS: boundary literal evidence locator is informational
+PASS: boundary discovery excludes case-insensitive evidence leaf without reading its data
+PASS: missing named evidence remains informational
+PASS: normal operator note still changes pinned authority coverage
+PASS: normal operator note changes rebuilt digest JSON
+PASS: editing existing normal notes still invalidates pinned hash
+PASS: action reader emits the complete original, including non-operative detail
+PASS: operator resume and cursor changes leave authority verification intact
+PASS: checkpoint authority changes still fail closed
+PASS: changed original fails verification closed
+PASS: stale authority stops action-time reading
+PASS: bootstrap fallback reads changed original in full
+PASS: large inherited authority uses the verified budget path
+PASS: digest plus mandatory originals fits the authority bootstrap budget
+PASS: missing original fails closed
+PASS: re-pinned manifest omitting a checkpoint original still fails coverage
+PASS: digest content tampering is rejected
+PASS: re-pinning a forged digest cannot change the mechanical extracts
+PASS: manifest content is hash pinned
+PASS: context wall forces digest routing even with a small set
+PASS: digest reader emits the verified index in full
+PASS: read-authority-original.ps1 remains allowed despite a prior authority wall
+PASS: read-authority-original.ps1 requires handoff at the hard wall
+PASS: read-authority-digest.ps1 remains allowed despite a prior authority wall
+PASS: read-authority-digest.ps1 requires handoff at the hard wall
+PASS: soft-over current authority proceeds with a visible JSON warning
+PASS: soft-over Markdown header visibly warns and requires observed transcript confirmation
+PASS: soft-over never omits or truncates mandatory current authority
+PASS: manifest records both current budget constants
+PASS: verifier rejects repinned mismatching budget_chars
+PASS: verifier rejects repinned mismatching ceiling_chars
+PASS: exactly 32000 chars proceeds with within_target
+PASS: independent verifier accepts exactly 32000 chars
+PASS: owned cursor crosses soft target without invalidating authority or stopping
+PASS: digest reader renders current warning without adding bootstrap characters
+PASS: exactly 32001 chars proceeds with over_target
+PASS: independent verifier accepts exactly 32001 chars
+PASS: exactly 96000 chars proceeds with over_target
+PASS: independent verifier accepts exactly 96000 chars
+PASS: hard-over stops with exact count and actionable operator recovery
+PASS: independent verifier also stops above hard ceiling
+PASS: entry contract names budget, action-time originals and script-only authorship
+PASS: FS-95: local work never stops, lifecycle records are not byte-pinned, rolls run only past the soft target
+PASS: ninety-nine authority originals build and verify without full bootstrap reads
+PASS: ninety-nine-source mechanical index remains within bootstrap budget
+PASS: ninety-nine-source digest survives the operator resume field changes
+PASS: explicitly named overlong original remains resolved for fail-closed validation
+PASS: overlong leaf below a real source directory remains a required original
+PASS: absolute overlong original remains resolved for fail-closed validation
+PASS: sanitized compressed live checkpoint builds externally in DryRun
+PASS: structured chain covers STOP four plus inherited ninety-five and ten supplements exactly
+PASS: DryRun writes neither digest nor pin in source run
+PASS: non-authority absent evidence is reported without failing the build
+PASS: Markdown diagnostics retains every unresolved non-authority candidate
+PASS: glued solelyRUN resolves to the real standing notes
+PASS: directory-inherited comma siblings resolve all four metadata records
+PASS: compressed path table fits budget while retaining large inherited originals
+PASS: forward alias references resolve recursively with spaces preserved
+PASS: relative alias values retain embedded spaces to end of their list item
+PASS: brace list expands to four distinct known-alias file paths
+PASS: verifier accepts the external digest location
+PASS: independent Markdown path decoder reconstructs all 109 manifest originals exactly
+PASS: repinning cannot conceal an unresolved candidate diagnostic
+PASS: DryRun requires an explicit external destination
+PASS: DryRun rejects writes anywhere under the source run
+PASS: DryRun resolves junctions before rejecting disguised source-run output
+PASS: missing mandatory current approvals fail closed even without a literal checkpoint locator
+PASS: missing enumerated or checkpoint-required originals fail closed
+PASS: failure diagnostics reports both missing inherited originals and the missing named current original
+PASS: declared source-count mismatch fails closed
+PASS: cyclic alias definitions fail closed without an unbounded resolver loop
+PASS: ordinary or ambiguous path fails closed: 123dd456
+PASS: missing original remains required: 123dd456
+PASS: ordinary or ambiguous path fails closed: 123DD456
+PASS: missing original remains required: 123DD456
+PASS: ordinary or ambiguous path fails closed: 123mm456
+PASS: missing original remains required: 123mm456
+PASS: ordinary or ambiguous path fails closed: 123MM456
+PASS: missing original remains required: 123MM456
+PASS: ordinary or ambiguous path fails closed: 123yyyy456
+PASS: missing original remains required: 123yyyy456
+PASS: ordinary or ambiguous path fails closed: 123YYYY456
+PASS: missing original remains required: 123YYYY456
+PASS: ordinary or ambiguous path fails closed: ordinaryword
+PASS: missing original remains required: ordinaryword
+PASS: ordinary or ambiguous path fails closed: dd
+PASS: missing original remains required: dd
+PASS: ordinary or ambiguous path fails closed: mm
+PASS: missing original remains required: mm
+PASS: ordinary or ambiguous path fails closed: yyyy
+PASS: missing original remains required: yyyy
+PASS: ordinary or ambiguous path fails closed: xDDx
+PASS: missing original remains required: xDDx
+PASS: ordinary or ambiguous path fails closed: éDDé
+PASS: missing original remains required: éDDé
+PASS: ordinary or ambiguous path fails closed: 文MM文
+PASS: missing original remains required: 文MM文
+PASS: ordinary or ambiguous path fails closed: 123{456}789
+PASS: missing original remains required: 123{456}789
+PASS: ordinary or ambiguous path fails closed: prefixyyyy-mm-ddsuffix
+PASS: missing original remains required: prefixyyyy-mm-ddsuffix
+PASS: ordinary or ambiguous path fails closed: prefixyyyymmddsuffix
+PASS: missing original remains required: prefixyyyymmddsuffix
+PASS: ordinary or ambiguous path fails closed: prefixYYYYMMDDsuffix
+PASS: missing original remains required: prefixYYYYMMDDsuffix
+PASS: ordinary or ambiguous path fails closed: unpaired<date
+PASS: missing original remains required: unpaired<date
+PASS: ordinary or ambiguous path fails closed: unpaired>date
+PASS: missing original remains required: unpaired>date
+PASS: explicit template remains recognized: YYYY/MM/DD/original.md
+PASS: explicit template remains recognized: YYYY-MM-DD/original.md
+PASS: explicit template remains recognized: <date>/original.md
+PASS: explicit template remains recognized: {DD}/original.md
+PASS: explicit template remains recognized: {YYYY}/{MM}/{DD}/original.md
+PASS: explicit template remains recognized: {YYYY-MM-DD}/original.md
+PASS: explicit template remains recognized: raw/<machine>/<tool>/<session_id>.jsonl
+PASS: explicit template remains recognized: digests/<machine>/<workstation>/<YYYY-MM-DD>_<session_id>.md
+PASS: explicit template remains recognized: ~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl
+PASS: explicit template remains recognized: sessions/*.json
+PASS: explicit template remains recognized: {date}/original.md
+PASS: explicit template remains recognized: {session_id}.md
+PASS: explicit template remains recognized: {_session-id}/original.md
+PASS: explicit template remains recognized: yyyy-mm-dd/original.md
+PASS: explicit template remains recognized: logs/yyyy-mm-dd.md
+PASS: explicit template remains recognized: yyyy/mm/dd/original.md
+PASS: explicit template remains recognized: logs/yyyy/mm/dd.md
+PASS: explicit template remains recognized: YYYYMMDD/original.md
+PASS: explicit template remains recognized: YYYYMMDD.md
+PASS: explicit template remains recognized: yyyymmdd/original.md
+PASS: explicit template remains recognized: yyyymmdd.md
+PASS: waived path builds: IDs/AB-DD-01/original.md
+PASS: coordinator read names waived path and rule: IDs/AB-DD-01/original.md
+PASS: waived path builds: docs/MM/spec.md
+PASS: coordinator read names waived path and rule: docs/MM/spec.md
+PASS: waived path builds: docs/YYYY/spec.md
+PASS: coordinator read names waived path and rule: docs/YYYY/spec.md
+PASS: waived path builds: <word>/original.md
+PASS: coordinator read names waived path and rule: <word>/original.md
+PASS: waived path builds: docs/*.md
+PASS: coordinator read names waived path and rule: docs/*.md
+PASS: waived path builds: docs/?.md
+PASS: coordinator read names waived path and rule: docs/?.md
+PASS: waived path builds: {session_id}.md
+PASS: coordinator read names waived path and rule: {session_id}.md
+PASS: waived path builds: logs/yyyy-mm-dd.md
+PASS: coordinator read names waived path and rule: logs/yyyy-mm-dd.md
+PASS: digest filename suffix does not waive an ordinary original
+PASS: prose tokens do not mask a missing absolute named original
+PASS: prose token skipped exactly once: D:\Claude\sessions\*.json
+PASS: prose token skipped exactly once: skills\dt-roadmap\references\roadmap-schema.md
+PASS: prose token skipped exactly once: ~\.codex\sessions\YYYY\MM\DD\rollout-*.jsonl
+PASS: prose token skipped exactly once: 00_Resources\ops-conventions.md
+PASS: prose token skipped exactly once: raw\<machine>\<tool>\<session_id>.jsonl
+PASS: prose token skipped exactly once: digests\<machine>\<workstation>\<YYYY-MM-DD>_<session_id>.md
+PASS: only the genuinely missing absolute original is required
+PASS: six prose tokens permit inventory once the genuine original exists
+PASS: missing source-relative original under a real directory fails closed
+PASS: missing bare artifact names in a design document do not block the inventory
+PASS: bare artifact name in a design document skipped as non-authority: index.json
+PASS: bare artifact name in a design document skipped as non-authority: requirements-dev.txt
+PASS: bare artifact name in a design document skipped as non-authority: open-sessions.json
+PASS: remote evidence is not a local original: Evidence: /etc/cloudflared/config.yml on CT105.
+PASS: remote evidence waiver is explicit in diagnostics
+PASS: remote evidence is not a local original: Evidence: `/etc/cloudflared/config.yml` on CT105.
+PASS: remote evidence waiver is explicit in diagnostics
+PASS: remote evidence is not a local original: CT105: `/etc/cloudflared/config.yml`.
+PASS: remote evidence waiver is explicit in diagnostics
+PASS: local or explicitly required planning original stays fail-closed: Read local original: `/home/danny/.cache/e043b506/approval-rollover-2740/tmp/authority-fixture-5003550ce67343828c0185c030902085/prose-tokens/genuinely-missing-original.md` on CT105.
+PASS: local or explicitly required planning original stays fail-closed: Read governing original: `/etc/ai90-missing/original.md` IN FULL on CT105.
+PASS: local or explicitly required planning original stays fail-closed: Read original: `/etc/ai90-missing/original.md` on CT105.
+PASS: local or explicitly required planning original stays fail-closed: Local original: `/etc/ai90-missing/original.md`. Evidence is on CT105.
+PASS: remote qualifier is independent of local file existence
+PASS: explicit full-read original overrides a host qualifier outside the local planning root
+PASS: deleted explicit original outside planning root fails closed
+PASS: host-qualified checkpoint authority still fails closed
+PASS: bare artifact name in a milestone brief is not a named original
+PASS: absolute path candidate stops at another extension instead of spanning prose
+PASS: absolute paths with spaces still resolve whole
+PASS: missing bare name outside a design document still fails closed
+PASS: contextual source files stay pinned without resolving incidental citations
+PASS: conditional stage output is found as navigation
+PASS: a separate read of the same decision path remains required
+PASS: an original separately named from governing policy fails closed even when cited as historical evidence
+PASS: a directly named context source itself still fails closed if missing
+PASS: unquoted POSIX path with a space resolves whole (/home/danny/.cache/e043b506/approval-rollover-2740/tmp/authority-fixture-5003550ce67343828c0185c030902085/Home Server/design/roadmap.md)
+PASS: single-quoted, backticked and double-quoted spaced paths are explicit and whole
+PASS: a spaced POSIX match through a missing directory falls back instead of spanning prose
+PASS: an apostrophe inside a word never opens a single-quoted path
+PASS: two POSIX paths on one line stay separate
+PASS: Linux spaced checkpoint path and in-flight bootstrap pointer are both pinned originals ({"verified":true,"mode":"originals","budget_state":"within_target","originals_discovered":3,"enumerated_originals":0,"unresolved_candidates":[],"markdown_chars":703,"authority_chars":1107,"bootstrap_chars":1779,"budget_chars":32000,"ceiling_chars":96000,"deferred_original_bytes":31,"mandatory_full_read_bytes":1076,"manifest_sha256":"ea79355bbb22fc85add6fc38513fd60c36fc3dd3eeacb62e937b8fb34d9b4efc","digest_path":"/home/danny/.cache/e043b506/approval-rollover-2740/tmp/authority-fixture-5003550ce67343828c0185c030902085/Home Server/run/authority-digest.md","mandatory_paths":["/home/danny/.cache/e043b506/approval-rollover-2740/tmp/authority-fixture-5003550ce67343828c0185c030902085/Home Server/design/_build-state.md","/home/danny/.cache/e043b506/approval-rollover-2740/tmp/authority-fixture-5003550ce67343828c0185c030902085/Home Server/run/approvals.json","/home/danny/.cache/e043b506/approval-rollover-2740/tmp/authority-fixture-5003550ce67343828c0185c030902085/Home Server/run/stop-record.md"]})
+PASS: no candidate is split at the space in Home Server
+PASS: a coordinator rotation that rewrites progress, in-flight, git, evidence and next step still verifies ({"verified":true,"mode":"originals","budget_state":"within_target","originals_discovered":3,"enumerated_originals":0,"unresolved_candidates":[],"markdown_chars":703,"authority_chars":1154,"bootstrap_chars":1826,"budget_chars":32000,"ceiling_chars":96000,"deferred_original_bytes":31,"mandatory_full_read_bytes":1123,"manifest_sha256":"ea79355bbb22fc85add6fc38513fd60c36fc3dd3eeacb62e937b8fb34d9b4efc","digest_path":"/home/danny/.cache/e043b506/approval-rollover-2740/tmp/authority-fixture-5003550ce67343828c0185c030902085/Home Server/run/authority-digest.md","mandatory_paths":["/home/danny/.cache/e043b506/approval-rollover-2740/tmp/authority-fixture-5003550ce67343828c0185c030902085/Home Server/design/_build-state.md","/home/danny/.cache/e043b506/approval-rollover-2740/tmp/authority-fixture-5003550ce67343828c0185c030902085/Home Server/run/approvals.json","/home/danny/.cache/e043b506/approval-rollover-2740/tmp/authority-fixture-5003550ce67343828c0185c030902085/Home Server/run/stop-record.md"]})
+PASS: the digest reader accepts the rotated checkpoint
+PASS: an edited Restrictions line still fails closed
+PASS: an edited bootstrap pointer inside a state section still fails closed
+PASS: a new unknown section fails closed
+PASS: authority text drops rotating state and keeps restrictions and aliases
+SUMMARY: 217 passed
+SUMMARY: 330 passed, 0 failed
+PASS: readonly evidence suite
+PASS: dt-build regression suite
+SUMMARY: 20 passed
+.................................................
+----------------------------------------------------------------------
+Ran 49 tests in 28.167s
+OK
+Shard 5: 152.427s; exit 0
+System.Threading.Tasks.VoidTaskResult
+SUMMARY: 160 passed, 0 failed
+PASS: unknown named parameter is refused (cannot be found that matches parameter name)
+PASS: unknown named parameter leaves every run-folder file unchanged
+PASS: unknown switch is refused (cannot be found that matches parameter name)
+PASS: unknown switch leaves every run-folder file unchanged
+PASS: extra positional token is refused (positional parameter cannot be found)
+PASS: extra positional token leaves every run-folder file unchanged
+PASS: unquoted multi-word reason is refused (positional parameter cannot be found)
+PASS: unquoted multi-word reason leaves every run-folder file unchanged
+PASS: Decline on resume is refused (DT_JOB_USAGE: -\w+ applies only to)
+PASS: Decline on resume leaves every run-folder file unchanged
+PASS: Decline on note is refused (DT_JOB_USAGE: -\w+ applies only to)
+PASS: Decline on note leaves every run-folder file unchanged
+PASS: Decline on status is refused (DT_JOB_USAGE: -\w+ applies only to)
+PASS: Decline on status leaves every run-folder file unchanged
+PASS: Decline on hold is refused (DT_JOB_USAGE: -\w+ applies only to)
+PASS: Decline on hold leaves every run-folder file unchanged
+PASS: Operation on resume is refused (DT_JOB_USAGE: -\w+ applies only to)
+PASS: Operation on resume leaves every run-folder file unchanged
+PASS: Clear on approve is refused (DT_JOB_USAGE: -\w+ applies only to)
+PASS: Clear on approve leaves every run-folder file unchanged
+PASS: Seq on approve is refused (DT_JOB_USAGE: -\w+ applies only to)
+PASS: Seq on approve leaves every run-folder file unchanged
+PASS: invalid verb is refused (ValidateSet|does not belong to the set)
+PASS: invalid verb leaves every run-folder file unchanged
+PASS: no refusal created an approval queue
+PASS: Reason on start refuses and preserves every run byte
+PASS: Reason on requeue refuses and preserves every run byte
+PASS: Reason on status refuses and preserves every run byte
+PASS: Reason on wait refuses and preserves every run byte
+PASS: Reason on cancel refuses and preserves every run byte
+PASS: Reason on reconcile refuses and preserves every run byte
+PASS: Reason on lease refuses and preserves every run byte
+PASS: Reason on register-run refuses and preserves every run byte
+PASS: Reason on unregister-run refuses and preserves every run byte
+PASS: Reason on pin refuses and preserves every run byte
+PASS: Reason on consume refuses and preserves every run byte
+PASS: Reason on await-danny refuses and preserves every run byte
+PASS: Reason on delegate refuses and preserves every run byte
+PASS: Reason on note refuses and preserves every run byte
+PASS: Reason on resume refuses and preserves every run byte
+PASS: Reason on finish refuses and preserves every run byte
+PASS: Reason on mark-bootstrap refuses and preserves every run byte
+PASS: Reason on irreversible refuses and preserves every run byte
+PASS: Reason on tree-hash refuses and preserves every run byte
+PASS: Reason on can-reuse refuses and preserves every run byte
+PASS: Reason on capabilities refuses and preserves every run byte
+PASS: operator entry: unknown named parameter refuses without writes
+PASS: operator entry: unknown switch refuses without writes
+PASS: operator entry: extra positional token refuses without writes
+PASS: operator entry: unquoted multi-word reason refuses without writes
+PASS: operator entry: Decline on resume refuses without writes
+PASS: operator entry: Decline on note refuses without writes
+PASS: operator entry: Decline on status refuses without writes
+PASS: operator entry: Decline on hold refuses without writes
+PASS: operator entry: Operation on resume refuses without writes
+PASS: operator entry: Clear on approve refuses without writes
+PASS: operator entry: Seq on approve refuses without writes
+PASS: operator entry: Reason on note refuses without writes
+PASS: operator entry: Reason on delegate refuses without writes
+PASS: operator entry: Reason on resume refuses without writes
+PASS: operator entry: invalid combination note -Message fixture -RunId ignored refuses without writes
+PASS: operator entry: invalid combination note -Message fixture -BuildStatePath /home/danny/.cache/e043b506/approval-rollover-2740/tmp/control-compat-01639f21ddc348eda297b6d0fbc2db51/strict/_build-state.md refuses without writes
+PASS: operator entry: invalid combination note -Message fixture -NoteId  refuses without writes
+PASS: operator entry: invalid combination note -Clear -Message ignored refuses without writes
+PASS: operator entry: invalid combination hold -Operation pick-option -Clear -Reason ignored refuses without writes
+PASS: operator entry: invalid combination delegate -Clear -Delegate ignored refuses without writes
+PASS: positional, named and colon-bound verbs still bind
+PASS: -Host and -Pid aliases still bind under strict binding
+PASS: start forwards -ArgumentList under strict binding
+PASS: immediate approve echoes decision, trimmed reason, actor and boundary
+PASS: immediate approve persists the same reason, actor and contract it echoes
+PASS: immediate approve releases the boundary
+PASS: repeat approve is idempotent and echoes the persisted reason
+PASS: repeat approve records nothing new
+PASS: repeat approve with a different option is refused without writes
+PASS: decline after an applied approval is refused, never reported as approved
+PASS: decline echoes decision=declined, trimmed reason and actor
+PASS: decline persists on the boundary and records no approval
+PASS: decline leaves the run stopped
+PASS: a second decline keeps the first on the record
+PASS: a later explicit approval overrules and preserves the decline
+PASS: decline entry forwards exact choice without shell interpretation
+PASS: supported entry resolves the canonical sibling through a skill directory link
+PASS: queued approve echoes decision, reason and actor
+PASS: queued receipt persists the echoed reason and actor
+PASS: repeat queued approve echoes the original receipt and writes nothing
+PASS: queued approve with a different option is refused without writes
+PASS: consumed queued approval keeps the exact option and actor
+PASS: approve after consumption is idempotent and echoes the consumed reason
+PASS: decline withdraws the queued approval and keeps it on the record
+PASS: withdrawn approval never applies after the coordinator exits
+PASS: canonical capabilities is side effect free across all disposable files
+PASS: capabilities reports contract, path and hash of the running copy
+PASS: stale copy fails the capability preflight without any write
+PASS: supported entry refuses stale approve -Decline -Reason before running approve; ALL disposable files byte-identical
+PASS: operator preflight refuses invalid control_contract without running control or writing
+PASS: operator preflight refuses invalid decline without running control or writing
+PASS: operator preflight refuses invalid persists_reason without running control or writing
+PASS: operator preflight refuses invalid strict_binding without running control or writing
+PASS: operator preflight refuses invalid script_path without running control or writing
+PASS: operator preflight refuses invalid sha256 without running control or writing
+PASS: operator preflight refuses invalid string_flag without running control or writing
+PASS: operator entry preserves worker authority refusal and every disposable byte
+passed=103 failed=0
+PASS: dt-build regression suite
+SUMMARY: 62 passed
+FAILED COMMAND (exit=124): pwsh -NoProfile -File tests/slow.ps1
+STDOUT: /home/danny/.cache/e043b506/logs/7b06743221884699bf216518d3d4e4e2/stdout.log
+STDERR: /home/danny/.cache/e043b506/logs/7b06743221884699bf216518d3d4e4e2/stderr.log
+FAILED COMMAND (exit=124): pwsh -NoProfile -File tests/slow.ps1
+STDOUT: /home/danny/.cache/e043b506/logs/dfddb7b94bc146369aca1a9ea260762f/stdout.log
+STDERR: /home/danny/.cache/e043b506/logs/dfddb7b94bc146369aca1a9ea260762f/stderr.log
+ACCEPTANCE BLOCKED: M02; see JSON blockers and command log paths.
+Shard 6: 258.939s; exit 0
+Shard logs: /home/danny/.cache/e043b506/approval-rollover-2740/tmp/dt-test-shards-bead4afe13e0446fa42e0cac95f42718

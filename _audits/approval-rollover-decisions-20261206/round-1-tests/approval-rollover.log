@@ -1,0 +1,67 @@
+PASS: oversized fixture publishes a digest but refuses bootstrap
+PASS: fixture exceeds bootstrap ceiling before rollover
+PASS: prepare without STOP
+PASS: snapshot preserves every original byte
+PASS: only closed consumed approvals extracted; identical reasons deduplicated
+PASS: standing rule from a closed approval is carried verbatim
+PASS: compose
+PASS: deduplicated reasons retain every operation scope in mandatory headings
+PASS: preview
+PASS: preview under ceiling explicitly requires independent review before install
+PASS: preview changes neither lifecycle record nor checkpoint
+PASS: awaited approval never archived or changed
+PASS: unconsumed and awaited-operation receipts remain complete
+PASS: archival requires independent review even with no drops
+PASS: drop without evidence refused
+PASS: verify refuses a loosening consolidation
+PASS: all-carry archival verifies
+PASS: reviewed candidate-only install preserves live file
+PASS: dt-job register-run succeeds
+PASS: install
+PASS: install leaves checkpoint and immutable snapshot unchanged
+PASS: digest rebuild drops below ceiling and equals preview projection
+PASS: rolled clauses mandatory; snapshots outside bootstrap read set
+PASS: all dt-job readers receive every original receipt in original order
+PASS: dt-job writer preserves compact receipts and authority pointer
+PASS: dt-job status succeeds
+PASS: dt-job hold succeeds
+PASS: dt-job approve succeeds
+PASS: approve after hold works and historical rules survive
+PASS: default second rollover still prepares accepted receipts only
+PASS: open milestone requires explicit opt-in
+PASS: a second approval rollover prepares
+PASS: next roll includes previous authority and newly consumed reasons
+PASS: carried approval clause keeps immutable original provenance across rolls
+PASS: decided consumed open milestone approval extracted with persisted mode
+PASS: stacked rollover carries each prior clause verbatim
+PASS: stacked rollover carries each prior clause verbatim
+PASS: compose refuses dropping protected hold even with evidence
+PASS: verify independently refuses dropping protected hold
+PASS: compose refuses dropping protected hold even with evidence
+PASS: verify independently refuses dropping protected hold
+PASS: open and prior rolled clauses may enter independent consolidation review
+PASS: verify refuses loosening of open and prior rolled clauses
+PASS: second compose ignores prior rollover folders and reviews
+PASS: second preview
+PASS: only consumed open receipt archived; queued future and awaited receipts refused
+PASS: second all-carry rollover verifies with persisted opt-in
+PASS: second rollover installs
+PASS: stacked install leaves only new authority record mandatory and checkpoint unchanged
+PASS: stacked install preserves all hydrated receipts and current await verbatim
+PASS: prepare decision fixtures
+PASS: open milestone drop without carried supersession refused atomically
+PASS: worker decisions cannot drop a hold with acceptance evidence
+PASS: accepted milestone drop with acceptance-row evidence applied
+PASS: compose accepted drop
+PASS: acceptance-row evidence verifies
+PASS: stacked rollover carries clauses omitted from worker decisions
+PASS: carry decision restores one-shot before archival
+PASS: install carried one-shot fixture
+PASS: prepare pruning-only stack without newly eligible receipts
+PASS: prior rolled one-shot may be dropped with original acceptance evidence
+PASS: stacked acceptance drop passes independent-review verifier
+PASS: stacked original open milestone remains protected
+PASS: open milestone supersession may proceed to independent review
+PASS: review refuses unsupported open milestone supersession
+PASS: archive tampering fails closed
+SUMMARY: 66 passed

@@ -1,0 +1,28 @@
+PASS: all 261 sanitized incident rows retained
+PASS: only explicit roadmap, policy and complete approvals are pinned
+PASS: generic incident prose cannot create a missing original
+PASS: explicitly pinned log is read without recursively mining its content
+PASS: explicit missing authority blocks: missing-bare.md
+PASS: explicit missing authority blocks: __build-acceptance-missing-b3ae9be89fe5467294918381b397db85.md
+PASS: explicit missing authority blocks: nested-missing.md
+PASS: explicit missing authority blocks: missing-approval.md
+PASS: explicit missing authority blocks: policy.md
+PASS: explicit linked boundary and nested approvals pin exactly five originals
+PASS: explicit original pinned exactly once: old boundary.md
+PASS: explicit original pinned exactly once: current-boundary.md
+PASS: explicit original pinned exactly once: approval.md
+PASS: explicit original pinned exactly once: approvals/r3b3.md
+PASS: explicit original pinned exactly once: approvals.json
+PASS: linked boundary/approval remains a full read: current-boundary.md
+PASS: linked boundary/approval remains a full read: approval.md
+PASS: linked boundary/approval remains a full read: approvals/r3b3.md
+PASS: linked boundary/approval remains a full read: approvals.json
+PASS: structured approval scope_source promotes the design locator to a mandatory full read
+PASS: linked/structured missing authority fails closed: current-boundary.md
+PASS: linked/structured missing authority fails closed: plan-draft.md
+PASS: evidence contents never extend authority: evidence-notes.json
+PASS: both evidence locators keep evidence_only diagnostics: evidence-notes.json
+PASS: evidence contents never extend authority: EVIDENCE-NOTES.json
+PASS: both evidence locators keep evidence_only diagnostics: EVIDENCE-NOTES.json
+PASS: missing evidence remains informational
+SUMMARY: 27 passed, 0 failed

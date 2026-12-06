@@ -1,5 +1,9 @@
 # dt-build — CHANGELOG
 
+## 2.74.0
+
+- Allow guarded carry/drop/consolidate decisions for stacked approval rollovers; add atomic worker decisions, acceptance-row evidence and pruning-only stacks while preserving independent stale/covers review and protected holds.
+
 ## 2.73.1
 
 - Allow explicit carry-only archival of decided, consumed approvals from open milestones; preserve every prior rolled clause across stacked recovery; clarify preview output placement and high-effort review.

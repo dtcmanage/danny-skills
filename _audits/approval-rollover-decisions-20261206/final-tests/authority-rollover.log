@@ -1,0 +1,76 @@
+PASS: prepare succeeds ({"status":"prepared","rollover_directory":"/home/danny/.cache/e043b506/approval-rollover-2740/tmp/authority-rollover-13e471fa7b0a47e6a823e9b153e1e07a/run/authority-rollover/20261206-225311","ledger":"/home/danny/.cache/e043b506/approval-rollover-2740/tmp/authority-rollover-13e471fa7b0a47e6a823e9b153e1e07a/run/authority-rollover/20261206-225311/clauses-ledger.json","source_records":9,"clauses":24,"to_decide":13,"next":"decide every null clause in the ledger, then -Action compose"})
+PASS: ledger covers every stop-record original in the graph (9)
+PASS: lifecycle records and the checkpoint are never rolled
+PASS: identical clauses merge into one row that keeps every origin
+PASS: graph-wiring JSON fields are marked structural
+PASS: restriction JSON fields need a decision
+PASS: compose refuses undecided clauses
+PASS: compose succeeds ({"status":"composed","archived_reviews":[],"record":"/home/danny/.cache/e043b506/approval-rollover-2740/tmp/authority-rollover-13e471fa7b0a47e6a823e9b153e1e07a/run/authority-rollover/20261206-225311/current-authority.md","record_chars":1264,"ceiling_chars":96000,"within_ceiling":true,"dropped":2,"consolidated":0,"next":"dispatch one reviewer: invoke-codex-chunk.ps1 (or invoke-claude-chunk.ps1) -ReadOnly -AdHoc -SingleDispatch -PromptPath review-prompt.md -OutputPath review.json, then -Action verify"})
+PASS: carried clauses appear verbatim in the current record
+PASS: dropped clauses leave the current record
+PASS: the v2 record holds clause text only: no per-clause markers and no absolute paths
+PASS: each original heading appears once in the record
+PASS: the provenance sidecar maps each clause to its record lines and its RUN-relative source
+PASS: the sidecar lists every carried clause
+PASS: verify requires the independent review
+PASS: verify passes with every clause decided, evidence real and review complete ({"pass":true,"errors":[],"rollover_directory":"/home/danny/.cache/e043b506/approval-rollover-2740/tmp/authority-rollover-13e471fa7b0a47e6a823e9b153e1e07a/run/authority-rollover/20261206-225311","ledger_sha256":"e76f8c57f6e615deb143892537fa1be62c3c7de402f38b3fef399eb743a9dd00","source_records":9,"source_chars":1942,"clauses":24,"carried":11,"dropped":2,"consolidated":0,"record_chars":1264,"ceiling_chars":96000})
+PASS: an edited current record is refused
+PASS: an edited provenance sidecar is refused
+PASS: a reviewer live verdict blocks the drop
+PASS: the review must be single-dispatch
+PASS: every dropped clause needs a verdict
+PASS: a review edited after dispatch is refused
+PASS: an earlier review left in the rollover folder fails verify
+PASS: compose archives an earlier review outside the folder and keeps the review of an unchanged prompt
+PASS: verify passes again once the earlier review is archived
+PASS: the review prompt demands independence and a JSON-only reply
+PASS: a changed ledger archives the old review with its prompt
+PASS: drop evidence quotes must exist in the cited file
+PASS: drop evidence events must exist
+PASS: drop reasons are a closed set
+PASS: a restriction cannot be waved through as structural
+PASS: a clause removed from the ledger is detected
+PASS: a covered consolidation verifies ({"pass":true,"errors":[],"rollover_directory":"/home/danny/.cache/e043b506/approval-rollover-2740/tmp/authority-rollover-13e471fa7b0a47e6a823e9b153e1e07a/run/authority-rollover/20261206-225328","ledger_sha256":"5e79eb8a41619a682695f8a92b2bbce75ec4e5bdd4763c153a04c7bd75739e62","source_records":9,"source_chars":1942,"clauses":24,"carried":9,"dropped":4,"consolidated":1,"record_chars":1349,"ceiling_chars":96000})
+PASS: the consolidated clause replaces its originals in the record
+PASS: the sidecar keeps the consolidated clause's replaced ids and their sources
+PASS: the reviewer prompt carries each consolidated clause
+PASS: a consolidation the reviewer says loosens is refused
+PASS: editing consolidations archives the review, so a new one is required
+PASS: a review of earlier consolidations put back by hand is refused
+PASS: a consolidation must replace at least two clauses
+PASS: every replaced clause must be dropped as consolidated
+PASS: a consolidated drop must name a real consolidation
+PASS: a drop superseded by a clause later consolidated still verifies through the consolidation ({"pass":true,"errors":[],"rollover_directory":"/home/danny/.cache/e043b506/approval-rollover-2740/tmp/authority-rollover-13e471fa7b0a47e6a823e9b153e1e07a/run/authority-rollover/20261206-225337","ledger_sha256":"8a1cbe99c066fca0cd6de49b96d1e4c19b8bcbf635ab352d7d7d3e300681d569","source_records":9,"source_chars":1942,"clauses":24,"carried":8,"dropped":5,"consolidated":1,"record_chars":1305,"ceiling_chars":96000})
+PASS: a superseding clause that was simply dropped is still refused
+PASS: a clean roll verifies
+PASS: a source edited after prepare is refused
+PASS: install names the checkpoint lines that point at stop-folder files a rollover lacks (Exception: /home/danny/Claude/_Claude-Workspace/Skill Creation/danny-skills-approval-rollover-decisions/skills/dt-build/scripts/roll-authority-forward.ps1:656
+Line |
+ 656 |              throw "AUTHORITY_ROLLOVER_CHECKPOINT_POINTERS: checkpoint …
+     |              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ AUTHORITY_ROLLOVER_CHECKPOINT_POINTERS: checkpoint line(s) 8 name stop-folder files a rollover does not have (next-scope.md, next-approval.md). Rewrite them through write-resume-checkpoint.ps1 to name STOP/next-operation-boundary.json and the originals it enumerates (equivalent under the current STOP), then install again.)
+PASS: install -CandidateOnly succeeds ({"status":"candidate","rollover_directory":"/home/danny/.cache/e043b506/approval-rollover-2740/tmp/authority-rollover-13e471fa7b0a47e6a823e9b153e1e07a/run/authority-rollover/20261206-225340","checkpoint_candidate":"/home/danny/.cache/e043b506/approval-rollover-2740/tmp/authority-rollover-13e471fa7b0a47e6a823e9b153e1e07a/run/authority-rollover/20261206-225340/checkpoint-candidate.md","read_set_originals":6,"read_set_chars":2953,"previous_source_records":9,"previous_source_chars":1942,"still_required_old_records":[],"record_chars":1349,"consolidated_clauses":[{"id":"c-6c4e05afbf8c","replaces":["c-ae09ea9db2de","c-41f65cff262e"],"text":"- Only local work under RUN, and no target or VM action (consolidated fixture)."}]})
+PASS: the read set becomes the rollover boundary, its record and the four lifecycle records (6)
+PASS: the candidate preview lists each consolidated clause for Danny's go
+PASS: a candidate-only install writes no history
+PASS: a candidate-only install leaves the checkpoint alone
+PASS: fixture run registers ({"run_id":"rollover-fixture","run_folder":"/home/danny/.cache/e043b506/approval-rollover-2740/tmp/authority-rollover-13e471fa7b0a47e6a823e9b153e1e07a/run","build_state_path":"/home/danny/.cache/e043b506/approval-rollover-2740/tmp/authority-rollover-13e471fa7b0a47e6a823e9b153e1e07a/planning/_build-state.md","pinned_host":"claude","managed":false,"registered_utc":"2026-12-06T22:53:46.0432680Z","director":null})
+PASS: install succeeds ({"status":"installed","rollover_directory":"/home/danny/.cache/e043b506/approval-rollover-2740/tmp/authority-rollover-13e471fa7b0a47e6a823e9b153e1e07a/run/authority-rollover/20261206-225340","checkpoint_candidate":"/home/danny/.cache/e043b506/approval-rollover-2740/tmp/authority-rollover-13e471fa7b0a47e6a823e9b153e1e07a/run/authority-rollover/20261206-225340/checkpoint-candidate.md","read_set_originals":6,"read_set_chars":2953,"previous_source_records":9,"previous_source_chars":1942,"still_required_old_records":[],"record_chars":1349,"consolidated_clauses":[{"id":"c-6c4e05afbf8c","replaces":["c-ae09ea9db2de","c-41f65cff262e"],"text":"- Only local work under RUN, and no target or VM action (consolidated fixture)."}],"history":"/home/danny/.cache/e043b506/approval-rollover-2740/tmp/authority-rollover-13e471fa7b0a47e6a823e9b153e1e07a/run/authority-history.jsonl","checkpoint_write":"{\"checkpoint\":\"/home/danny/.cache/e043b506/approval-rollover-2740/tmp/authority-rollover-13e471fa7b0a47e6a823e9b153e1e07a/planning/_build-state.md\",\"history\":\"/home/danny/.cache/e043b506/approval-rollover-2740/tmp/authority-rollover-13e471fa7b0a47e6a823e9b153e1e07a/run/checkpoint-history/c7054fb6f5ef0f95818d0994b8786371f1e4a8fb44af2640115d527c20a54a23.md\",\"bytes\":459}"})
+PASS: install points STOP at the rollover
+PASS: the previous checkpoint is archived
+PASS: the rebuilt digest no longer reads the old stop records
+PASS: old stop records stay on disk as evidence
+PASS: history records each dropped clause verbatim with its reason
+PASS: history rows carry source sha256, what superseded them and the time
+PASS: consolidated originals go to history with the clause that replaced them
+PASS: history stays append-once per rollover
+PASS: a rolled record edited after install is refused by the next roll
+PASS: a second roll prepares from the rolled record ({"status":"prepared","rollover_directory":"/home/danny/.cache/e043b506/approval-rollover-2740/tmp/authority-rollover-13e471fa7b0a47e6a823e9b153e1e07a/run/authority-rollover/20261206-225351","ledger":"/home/danny/.cache/e043b506/approval-rollover-2740/tmp/authority-rollover-13e471fa7b0a47e6a823e9b153e1e07a/run/authority-rollover/20261206-225351/clauses-ledger.json","source_records":6,"clauses":30,"to_decide":13,"next":"decide every null clause in the ledger, then -Action compose"})
+PASS: carried clauses keep their id and original source across rolls
+PASS: a consolidated clause rolls forward with the sources of the clauses it replaced
+PASS: the second roll reads only the rolled record plus the new stop (6)
+PASS: digest builds with the history file named ({"verified":true,"mode":"originals","budget_state":"within_target","originals_discovered":10,"enumerated_originals":6,"unresolved_candidates":[{"source":"/home/danny/.cache/e043b506/approval-rollover-2740/tmp/authority-rollover-13e471fa7b0a47e6a823e9b153e1e07a/planning/_build-state.md","candidate":"RUN/authority-history.jsonl","resolved":"/home/danny/.cache/e043b506/approval-rollover-2740/tmp/authority-rollover-13e471fa7b0a47e6a823e9b153e1e07a/run/authority-history.jsonl","reason":"evidence_only","required":false}],"markdown_chars":831,"authority_chars":4106,"bootstrap_chars":2011,"budget_chars":32000,"ceiling_chars":96000,"deferred_original_bytes":2926,"mandatory_full_read_bytes":1180,"manifest_sha256":"3bbfb22e29919b3b0bc210241407d3554f164625403c6868c1d73c68124fb488","digest_path":"/home/danny/.cache/e043b506/approval-rollover-2740/tmp/authority-rollover-13e471fa7b0a47e6a823e9b153e1e07a/dry-digest/authority-digest.md","mandatory_paths":["/home/danny/.cache/e043b506/approval-rollover-2740/tmp/authority-rollover-13e471fa7b0a47e6a823e9b153e1e07a/planning/_build-state.md","/home/danny/.cache/e043b506/approval-rollover-2740/tmp/authority-rollover-13e471fa7b0a47e6a823e9b153e1e07a/run/approvals.json","/home/danny/.cache/e043b506/approval-rollover-2740/tmp/authority-rollover-13e471fa7b0a47e6a823e9b153e1e07a/run/build-plan.md","/home/danny/.cache/e043b506/approval-rollover-2740/tmp/authority-rollover-13e471fa7b0a47e6a823e9b153e1e07a/run/build-state.md","/home/danny/.cache/e043b506/approval-rollover-2740/tmp/authority-rollover-13e471fa7b0a47e6a823e9b153e1e07a/run/operator-notes.json","/home/danny/.cache/e043b506/approval-rollover-2740/tmp/authority-rollover-13e471fa7b0a47e6a823e9b153e1e07a/run/stop3/next-operation-boundary.json"]})
+PASS: digest discovery treats authority-history.jsonl as evidence only
+PASS: the provenance sidecar and ledger never enter the read set
+PASS: compose reports a record over the read ceiling
+PASS: verify refuses a record over the read ceiling
+SUMMARY: 72 passed

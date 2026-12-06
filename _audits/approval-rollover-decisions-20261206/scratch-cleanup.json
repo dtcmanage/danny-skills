@@ -1,0 +1,13 @@
+{
+  "test_tmp_contents_removed": "/home/danny/.cache/e043b506/approval-rollover-2740/tmp",
+  "owned_fixture_log_directories_removed": [
+    "/home/danny/.cache/e043b506/logs/7a335c2d389b4ef7b279aa7d968b31c6",
+    "/home/danny/.cache/e043b506/logs/7b06743221884699bf216518d3d4e4e2",
+    "/home/danny/.cache/e043b506/logs/b9f9d3014a1d4bcc9b559d4fe33c238c",
+    "/home/danny/.cache/e043b506/logs/c1216660686041e9ba417222c0ce4716",
+    "/home/danny/.cache/e043b506/logs/d73254f1c4d44abcbc82d84a1f72a4a8",
+    "/home/danny/.cache/e043b506/logs/dfddb7b94bc146369aca1a9ea260762f"
+  ],
+  "run_copy_retained": "/home/danny/.cache/e043b506/runcopy3",
+  "other_runs_untouched": true
+}
