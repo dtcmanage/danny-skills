@@ -11,7 +11,7 @@ $script:AuthorityLegacyLifecycleLocators = $false
 # Evidence-only files: named in authority text but never authority. authority-history.jsonl is the
 # rollover's append-only audit log, and the provenance sidecar, consolidations file and clause ledger are
 # its working evidence (roll-authority-forward.ps1); each is read only for an explicit lookup.
-$script:AuthorityEvidenceOnlyNames = @('evidence-notes.json', 'authority-history.jsonl', 'current-authority.provenance.json', 'consolidations.json', 'clauses-ledger.json')
+$script:AuthorityEvidenceOnlyNames = @('evidence-notes.json', 'authority-history.jsonl', 'approvals-original.json', 'current-authority.provenance.json', 'consolidations.json', 'clauses-ledger.json')
 $script:AuthorityRunRootNames = @('approvals.json', 'operator-notes.json', 'build-state.md', 'build-plan.md')
 
 function Get-AuthorityHash {
@@ -250,7 +250,7 @@ function Test-AuthorityExplicitReference {
 }
 
 function Get-AuthorityInventory {
-    param([string]$RunFolder, [string]$BuildStatePath)
+    param([string]$RunFolder, [string]$BuildStatePath, [string]$ApprovalsCandidate)
     $root = [IO.Path]::GetFullPath($RunFolder)
     $checkpoint = [IO.Path]::GetFullPath($BuildStatePath)
     $pending = [Collections.Generic.Queue[string]]::new()
@@ -260,6 +260,7 @@ function Get-AuthorityInventory {
     $script:AuthorityEnumeratedPaths = @()
     $script:AuthorityCheckpointFullReads = @()
     $script:AuthorityArtifactPaths = @()
+    $script:AuthorityApprovalRecord = $null
     $checkpointText = [IO.File]::ReadAllText($checkpoint)
     $aliases = Get-AuthorityAliases $checkpointText
     # Paths named only in rotating state sections (progress, next step, evidence) are not authority.
@@ -293,8 +294,15 @@ function Get-AuthorityInventory {
             $script:AuthorityDiagnostics.Add([pscustomobject]@{ source = $checkpoint; candidate = $path; resolved = $path; reason = 'missing_named_original'; required = $true })
             continue
         }
-        $originalBytes = [IO.File]::ReadAllBytes($path)
+        $originalBytes = [IO.File]::ReadAllBytes($(if ($ApprovalsCandidate -and $path -eq (Join-Path $root 'approvals.json')) { $ApprovalsCandidate } else { $path }))
         $text = [Text.Encoding]::UTF8.GetString($originalBytes).TrimStart([char]0xFEFF)
+        if ($path -eq (Join-Path $root 'approvals.json') -and $text -match '"authority_rollover"\s*:') {
+            $approvalDocument = $text | ConvertFrom-Json -Depth 64
+            if ($approvalDocument.PSObject.Properties['authority_rollover']) {
+                $script:AuthorityApprovalRecord = [IO.Path]::GetFullPath((Join-Path $root ([string]$approvalDocument.authority_rollover)))
+                $pending.Enqueue($script:AuthorityApprovalRecord)
+            }
+        }
         if ($path -eq $checkpoint) { $text = $checkpointAuthorityText }
         $leaf = Split-Path -Leaf $path
         # An implementation artifact locator is navigation, not a legacy stop boundary. Keep it pinned
@@ -324,6 +332,7 @@ function Get-AuthorityInventory {
         if ($path -match '(?i)[/\\]jobs[/\\]|\.(?:log|jsonl)$|\.instructions\.md$|(?:build-)?decision-log\.md$|[/\\]\.claude\.json$') { continue }
         # An enumerated set is closed. A boundary naming a deferred artifact outside
         # that set is inconsistent, not permission to silently omit its scope.
+        if ($path -eq $script:AuthorityApprovalRecord) { continue } # closed set: full carried text, provenance is evidence
         if ($script:AuthorityEnumeratedPaths.Count -and $path -ne $checkpoint) {
             if (-not $script:AuthorityLegacyArtifactKinds -and $kind -in @('boundary', 'approval', 'operator_notes')) {
                 foreach ($candidate in @(Get-AuthorityCandidates $text $aliases)) {
@@ -443,6 +452,7 @@ function Get-AuthorityMandatoryPaths {
     foreach ($record in $Records) {
         if (($script:AuthorityEnumeratedPaths.Count -eq 0 -and $record.kind -in @('approval', 'operator_notes')) -or
             $record.path -in $script:AuthorityCheckpointFullReads -or
+            $record.path -eq $script:AuthorityApprovalRecord -or
             ($record.path -in $script:AuthorityEnumeratedPaths -and $record.path -in $script:AuthorityArtifactPaths) -or
             (Split-Path -Leaf $record.path) -in @('approvals.json', 'operator-notes.json', 'build-state.md', 'build-plan.md')) { $paths.Add($record.path) }
     }

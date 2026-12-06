@@ -42,7 +42,7 @@ if ($records.Count) { $total += [long]($records | Measure-Object chars -Sum).Sum
 $bootstrapChars = [IO.File]::ReadAllText($mdPath).Length + $checkpointChars
 foreach ($record in $records) { if ($record.path -in $mandatory) { $bootstrapChars += $record.chars } }
 $useDigest = $PreferDigest -or $total -gt $script:AuthorityReadBudgetChars -or (Test-Path -LiteralPath (Join-Path $RunFolder 'context-wall.json'))
-if ($useDigest -and $bootstrapChars -gt $script:AuthorityReadCeilingChars) { throw "AUTHORITY_BOOTSTRAP_BUDGET: digest plus current authority is $bootstrapChars chars, above the $script:AuthorityReadCeilingChars-character hard ceiling (target $script:AuthorityReadBudgetChars). Operator: consolidate or supersede old stop records, then rebuild and verify; never omit mandatory current authority." }
+if ($useDigest -and $bootstrapChars -gt $script:AuthorityReadCeilingChars) { throw "AUTHORITY_BOOTSTRAP_BUDGET: digest plus current authority is $bootstrapChars chars, above the $script:AuthorityReadCeilingChars-character hard ceiling (target $script:AuthorityReadBudgetChars). Operator: roll-authority-forward.ps1 -Action prepare -ClosedApprovals -RunFolder <run> -BuildStatePath <checkpoint>, then decide/compose/preview, independent review, verify/install (managed-resume.md Authority roll-forward); works without STOP. Or roll old stop records. Never omit mandatory current authority." }
 $budgetState = if ($useDigest -and $bootstrapChars -gt $script:AuthorityReadBudgetChars) { 'over_target' } else { 'within_target' }
 $mandatoryBytes = (Get-Item -LiteralPath $BuildStatePath).Length
 foreach ($record in $records) { if ($record.path -in $mandatory) { $mandatoryBytes += $record.bytes } }

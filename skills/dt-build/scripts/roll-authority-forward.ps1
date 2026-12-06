@@ -13,18 +13,24 @@
 #            evidence real, review complete
 #   install  re-verify, point the checkpoint's STOP at the rollover, rebuild and verify the digest
 # Old stop records stay on disk as evidence; they leave the action-time read set. Lifecycle records
-# (approvals.json, operator-notes.json, build-state.md, build-plan.md, the checkpoint) are never rolled.
+# (operator-notes.json, build-state.md, build-plan.md, the checkpoint) are never rolled.
+# -ClosedApprovals archives consumed receipts through the same pipeline; live receipts stay mandatory.
 param(
-    [Parameter(Mandatory)][ValidateSet('prepare', 'compose', 'verify', 'install')][string]$Action,
+    [Parameter(Mandatory)][ValidateSet('prepare', 'compose', 'preview', 'verify', 'install')][string]$Action,
     [Parameter(Mandatory)][string]$RunFolder,
     [Parameter(Mandatory)][string]$BuildStatePath,
     # The rollover folder from prepare; prepare creates RUN/authority-rollover/<utc stamp> when omitted.
     [string]$RolloverDirectory,
     # install: write the checkpoint candidate and report, without replacing the live checkpoint.
-    [switch]$CandidateOnly
+    [switch]$CandidateOnly,
+    # Explicit lifecycle mode: archive only decided, consumed receipts for accepted milestones.
+    [switch]$ClosedApprovals,
+    # Safe operator default for lifecycle recovery: keep every extracted clause verbatim.
+    [switch]$CarryAll
 )
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'authority-digest.ps1')
+. (Join-Path $PSScriptRoot 'approval-rollover.ps1')
 
 $script:LifecycleNames = @('approvals.json', 'operator-notes.json', 'build-state.md', 'build-plan.md')
 # JSON fields that only wire the authority graph together; the rollover replaces the graph itself.
@@ -56,6 +62,7 @@ function Get-RunRelative([string]$Path) {
 function Resolve-RunPath([string]$Path) { if ([IO.Path]::IsPathRooted($Path)) { [IO.Path]::GetFullPath($Path) } else { [IO.Path]::GetFullPath((Join-Path $RunFolder $Path)) } }
 
 function Get-RollableSources {
+    if ($ClosedApprovals) { return Get-ClosedApprovalSources }
     # The stop-record originals of the current authority graph, from the same discovery the digest uses.
     $null = @(Get-AuthorityInventory -RunFolder $RunFolder -BuildStatePath $BuildStatePath)
     if (-not $script:AuthorityEnumeratedPaths.Count) { throw 'AUTHORITY_ROLLOVER_NO_STOP: the checkpoint names no STOP boundary to roll forward' }
@@ -138,13 +145,16 @@ function Get-Clauses([string[]]$Sources) {
     $byId = [ordered]@{}
     foreach ($path in $Sources) {
         $text = Read-Utf8 $path
-        $parts = if ([IO.Path]::GetExtension($path) -ieq '.json') { Split-JsonClauses $path $text } else { Split-TextClauses $path $text }
+        $parts = if ($ClosedApprovals -and $path -eq (Join-Path $RunFolder 'approvals.json')) { Split-ClosedApprovalClauses $path $text } elseif ([IO.Path]::GetExtension($path) -ieq '.json') { Split-JsonClauses $path $text } else { Split-TextClauses $path $text }
         foreach ($part in $parts) {
             $id = Get-ClauseId $part.text
             $structural = [bool]($part.PSObject.Properties['structural'] -and $part.structural)
             if ($byId.Contains($id)) {
                 $row = $byId[$id]
                 foreach ($origin in $part.origins) { $row.sources += $origin }
+                # An identical ruling can govern several operations. Keep every scope
+                # label visible in the mandatory record when its reason is deduplicated.
+                if ($ClosedApprovals -and $part.heading -and $part.heading -cne $row.heading) { $row.heading += '; ' + ($part.heading -replace '^##\s+', '') }
                 $row.structural = $row.structural -and $structural
                 continue
             }
@@ -186,7 +196,7 @@ function Get-ComposeOutput($Ledger, [string]$LedgerSha, $Consolidations) {
     $lines.Add("- ledger: $(Get-RunRelative $Ledger.ledger_path)")
     $lines.Add("- ledger_sha256: $LedgerSha")
     $lines.Add("- consolidations_sha256: $(if ($Consolidations.sha256) { $Consolidations.sha256 } else { 'none' })")
-    $lines.Add("- previous_boundary: $(Get-RunRelative $Ledger.previous_boundary)")
+    $lines.Add("- previous_boundary: $(if ($Ledger.previous_boundary) { Get-RunRelative $Ledger.previous_boundary } else { 'none (closed approvals)' })")
     $lines.Add("- source_records: $(@($Ledger.sources).Count); carried: $($carried.Count); consolidated: $(@($Consolidations.items).Count) replacing $replaced; dropped: $($drops.Count - $replaced)")
     $lines.Add('')
     $entries = [Collections.Generic.List[object]]::new()
@@ -248,6 +258,9 @@ function Get-ReviewPromptText($Ledger, [string]$LedgerSha, $Consolidations) {
     $lines.Add("For each dropped clause below, read its text, its reason and its evidence in the ledger, and check them against the run's records under $RunFolder. Answer stale only when the clause is plainly consumed, superseded, closed or exhausted by that evidence; when in doubt, answer live. Do not edit any file.")
     $lines.Add('')
     $lines.Add("Judge independently: never open, search for or rely on any earlier review of this or any other rollover (review*.json, attempt*-review*, files under authority-rollover/_review-archive). Your evidence is the ledger, the consolidations file and the run's records.")
+    if ($ClosedApprovals) {
+        $lines.Add('Closed-approval mode: original receipts are preserved byte-for-byte in approvals-original.json; dt-job hydrates archive references. Check closure against acceptance-rows.jsonl, approval_applied events and the checkpoint cursor. An accepted milestone does NOT close standing patterns, holds, caps or pins in its approval reasons. Confirm every live restriction is carried verbatim or covered with strictest values. Unknown fields are clauses too. Carry when in doubt. Return archive_verdict="safe" only if no live authority was lost; otherwise "unsafe".')
+    }
     $lines.Add('')
     $items = @($Consolidations.items)
     if ($items.Count) {
@@ -256,7 +269,8 @@ function Get-ReviewPromptText($Ledger, [string]$LedgerSha, $Consolidations) {
     }
     $lines.Add('Reply with only this JSON: the first character of your reply is { and the last is }, with no prose, preamble or code fence:')
     $consolidationShape = if ($items.Count) { ", ""consolidations_sha256"": ""$($Consolidations.sha256)"", ""consolidations"": [{""consolidation"": ""<id>"", ""verdict"": ""covers"" or ""loosens"", ""why"": ""<one sentence>""}]" } else { '' }
-    $lines.Add("{""ledger_sha256"": ""$LedgerSha""$consolidationShape, ""verdicts"": [{""clause"": ""<id>"", ""verdict"": ""stale"" or ""live"", ""why"": ""<one sentence>""}]}")
+    $archiveShape = if ($ClosedApprovals) { ', "archive_verdict": "safe" or "unsafe"' } else { '' }
+    $lines.Add("{""ledger_sha256"": ""$LedgerSha""$consolidationShape$archiveShape, ""verdicts"": [{""clause"": ""<id>"", ""verdict"": ""stale"" or ""live"", ""why"": ""<one sentence>""}]}")
     $lines.Add('')
     $lines.Add("Dropped clauses ($($dropped.Count)):")
     foreach ($clause in $dropped) { $lines.Add("- $($clause.id) ($($clause.reason))") }
@@ -330,14 +344,18 @@ function Test-Evidence($Clause, $Ledger, [string]$EventsPath, $Consolidations) {
     return 'evidence must be quote {path,text}, event_seq, or clause'
 }
 
-function Invoke-Verify([string]$Directory) {
+function Invoke-Verify([string]$Directory, [switch]$Preview) {
     $errors = [Collections.Generic.List[string]]::new()
     $ledger = Get-Ledger $Directory
     $data = $ledger.data
     $consolidations = Get-Consolidations $Directory
     $current = Get-RollableSources
     # 1. The same authority graph: same boundary, same originals, unchanged since prepare.
-    if ([IO.Path]::GetFullPath([string]$data.previous_boundary) -ne [IO.Path]::GetFullPath([string]$current.boundary)) { $errors.Add("STOP boundary changed since prepare: $($current.boundary)") }
+    if ([string]$data.previous_boundary -cne [string]$current.boundary) { $errors.Add("STOP boundary changed since prepare: $($current.boundary)") }
+    if ($ClosedApprovals) {
+        if (($data.approval_closure | ConvertTo-Json -Depth 8 -Compress) -cne ($script:ClosedApprovalState.closure | ConvertTo-Json -Depth 8 -Compress)) { $errors.Add('approval closure evidence or consumed cursor changed since prepare') }
+        if ((Get-FileSha (Join-Path $Directory 'approvals-original.json')) -cne (Get-FileSha (Join-Path $RunFolder 'approvals.json'))) { $errors.Add('approval archive snapshot differs from the original') }
+    }
     $ledgerPaths = @($data.sources | ForEach-Object { [IO.Path]::GetFullPath([string]$_.path) } | Sort-Object)
     $livePaths = @($current.sources | ForEach-Object { [IO.Path]::GetFullPath($_) } | Sort-Object)
     if (($ledgerPaths -join '|') -ne ($livePaths -join '|')) { $errors.Add('the authority graph has different originals than the ledger') }
@@ -354,6 +372,7 @@ function Invoke-Verify([string]$Directory) {
     foreach ($clause in $data.clauses) {
         $row = $freshById[[string]$clause.id]
         if ($row -and $row.text -cne [string]$clause.text) { $errors.Add("$($clause.id): ledger text differs from the source") }
+        if ($row -and (($row.sources | ConvertTo-Json -Depth 8 -Compress) -cne ($clause.sources | ConvertTo-Json -Depth 8 -Compress) -or $row.heading -cne $clause.heading)) { $errors.Add("$($clause.id): ledger origins or heading differs from the source") }
         switch ([string]$clause.decision) {
             'carry' { }
             'structural' { if (-not ($row -and $row.structural)) { $errors.Add("$($clause.id): only graph-wiring JSON fields may be structural") } }
@@ -395,7 +414,7 @@ function Invoke-Verify([string]$Directory) {
     $dropIds = @($data.clauses | Where-Object decision -eq 'drop' | ForEach-Object id)
     $reviewPath = Join-Path $Directory 'review.json'
     $provenancePath = "$reviewPath.provenance.json"
-    if ($dropIds.Count) {
+    if (($dropIds.Count -or $ClosedApprovals) -and -not $Preview) {
         if (-not (Test-Path -LiteralPath $reviewPath) -or -not (Test-Path -LiteralPath $provenancePath)) { $errors.Add('independent review missing: run one reviewer with -SingleDispatch -ReadOnly -AdHoc -PromptPath review-prompt.md -OutputPath review.json') }
         else {
             $provenance = Read-Utf8 $provenancePath | ConvertFrom-Json
@@ -406,6 +425,7 @@ function Invoke-Verify([string]$Directory) {
             $reviewText = (Read-Utf8 $reviewPath).Trim() -replace '^```(?:json)?\s*', '' -replace '\s*```$', ''
             try { $review = $reviewText | ConvertFrom-Json -Depth 16 } catch { $review = $null; $errors.Add('review.json is not JSON') }
             if ($review) {
+                if ($ClosedApprovals -and (-not $review.PSObject.Properties['archive_verdict'] -or $review.archive_verdict -cne 'safe')) { $errors.Add('reviewer did not confirm safe closed-approval archival') }
                 if ($review.ledger_sha256 -ne $ledger.sha256) { $errors.Add('review names a different ledger') }
                 $verdicts = @{}; foreach ($v in @($review.verdicts)) { $verdicts[[string]$v.clause] = [string]$v.verdict }
                 foreach ($id in $dropIds) {
@@ -443,15 +463,21 @@ function Invoke-Verify([string]$Directory) {
 
 $RunFolder = [IO.Path]::GetFullPath($RunFolder)
 $BuildStatePath = [IO.Path]::GetFullPath($BuildStatePath)
+if ($RolloverDirectory) { $RolloverDirectory = [IO.Path]::GetFullPath($RolloverDirectory) }
+if ($Action -ne 'prepare' -and $RolloverDirectory) {
+    $modeLedger = (Get-Ledger $RolloverDirectory).data
+    $ClosedApprovals = [bool]($modeLedger.PSObject.Properties['approval_closure'])
+}
 switch ($Action) {
     'prepare' {
         $current = Get-RollableSources
         if (-not $RolloverDirectory) { $RolloverDirectory = Join-Path $RunFolder ('authority-rollover/' + [datetime]::UtcNow.ToString('yyyyMMdd-HHmmss')) }
         $RolloverDirectory = [IO.Path]::GetFullPath($RolloverDirectory)
+        if ($ClosedApprovals -and ([IO.Path]::GetRelativePath($RunFolder, $RolloverDirectory)).StartsWith('..')) { throw 'AUTHORITY_APPROVAL_DIRECTORY: rollover must be inside the run' }
         if (Test-Path -LiteralPath (Join-Path $RolloverDirectory 'clauses-ledger.json')) { throw "AUTHORITY_ROLLOVER_EXISTS: $RolloverDirectory already has a ledger" }
         [IO.Directory]::CreateDirectory($RolloverDirectory) | Out-Null
         $clauses = @(Get-Clauses $current.sources | ForEach-Object {
-            [pscustomobject][ordered]@{ id = $_.id; text = $_.text; heading = $_.heading; sources = @($_.sources); decision = $(if ($_.structural) { 'structural' } else { $null }); reason = $null; evidence = $null }
+            [pscustomobject][ordered]@{ id = $_.id; text = $_.text; heading = $_.heading; sources = @($_.sources); decision = $(if ($_.structural) { 'structural' } elseif ($CarryAll) { 'carry' } else { $null }); reason = $null; evidence = $null }
         })
         $ledgerPath = Join-Path $RolloverDirectory 'clauses-ledger.json'
         $ledger = [ordered]@{
@@ -464,6 +490,11 @@ switch ($Action) {
             decision_rules = "Set decision to carry or drop on every clause whose decision is null. A drop needs reason ($($script:DropReasons -join '|')) and evidence: {quote:{path,text}} found in that file, {event_seq:N} in jobs/events.jsonl, or {clause:'c-...'} naming the carried clause that supersedes it (or a clause consolidated into a carried one). Several restatements of one rule may be replaced by one consolidated clause in $($script:ConsolidationsName) ([{text, heading, replaces:[c-ids], why}]) that keeps every restriction of each, with the strictest value winning; mark each replaced clause drop, reason consolidated, evidence {consolidation:'<id of that text>'}. Carry when in doubt. Never edit id, text, heading or sources."
             sources = @($current.sources | ForEach-Object { [ordered]@{ path = $_; sha256 = (Get-FileSha $_); chars = (Read-Utf8 $_).Length } })
             clauses = $clauses
+        }
+        if ($ClosedApprovals) {
+            $ledger.approval_closure = $script:ClosedApprovalState.closure
+            $snapshot = [IO.File]::Open((Join-Path $RolloverDirectory 'approvals-original.json'), 'CreateNew', 'Write', 'None')
+            try { $bytes = [IO.File]::ReadAllBytes((Join-Path $RunFolder 'approvals.json')); $snapshot.Write($bytes, 0, $bytes.Length) } finally { $snapshot.Dispose() }
         }
         Write-Utf8 $ledgerPath ($ledger | ConvertTo-Json -Depth 32)
         [ordered]@{ status = 'prepared'; rollover_directory = $RolloverDirectory; ledger = $ledgerPath; source_records = $current.sources.Count; clauses = $clauses.Count; to_decide = @($clauses | Where-Object { $null -eq $_.decision }).Count; next = 'decide every null clause in the ledger, then -Action compose' } | ConvertTo-Json -Compress
@@ -495,11 +526,26 @@ switch ($Action) {
         $result | ConvertTo-Json -Depth 6 -Compress
         if (-not $result.pass) { exit 1 }
     }
+    'preview' {
+        if (-not $RolloverDirectory -or -not $ClosedApprovals) { throw 'AUTHORITY_APPROVAL_PREVIEW: preview requires a prepared -ClosedApprovals ledger' }
+        $result = Invoke-Verify $RolloverDirectory -Preview
+        if (-not $result.pass) { $result | ConvertTo-Json -Depth 8 -Compress; exit 1 }
+        $report = Get-ApprovalPreview $RolloverDirectory
+        $report.review_required = $true
+        $report.installable = $false
+        $report | ConvertTo-Json -Depth 16 -Compress
+        if (-not $report.within_ceiling) { exit 1 }
+    }
     'install' {
         if (-not $RolloverDirectory) { throw 'AUTHORITY_ROLLOVER_DIRECTORY: pass -RolloverDirectory from prepare' }
         $RolloverDirectory = [IO.Path]::GetFullPath($RolloverDirectory)
         $result = Invoke-Verify $RolloverDirectory
         if (-not $result.pass) { $result | ConvertTo-Json -Depth 6 -Compress; exit 1 }
+        if ($ClosedApprovals) {
+            if ($CandidateOnly) { Get-ApprovalPreview $RolloverDirectory | ConvertTo-Json -Depth 16 -Compress }
+            else { Install-ClosedApprovals $RolloverDirectory }
+            break
+        }
         $checkpointText = Read-Utf8 $BuildStatePath
         $stopLine = [regex]::Match($checkpointText, '(?m)^(\s*(?:-\s*)?)STOP=.*$')
         if (-not $stopLine.Success) { throw 'AUTHORITY_ROLLOVER_NO_STOP: the checkpoint has no STOP= line to repoint' }

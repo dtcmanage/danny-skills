@@ -1,5 +1,9 @@
 # dt-build — CHANGELOG
 
+## 2.73.0
+
+- Add verified closed-approval authority roll-forward with immutable receipts, live-clause carry, archive-aware lifecycle controls, and combined bootstrap preview without a STOP boundary.
+
 ## 2.72.2
 
 - dt-job: start the Linux runner under setsid so a caller that kills its process group on exit (a Codex unified-exec command) no longer kills the job (CT202 2026-12-06, j-0001).

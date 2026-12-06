@@ -1732,13 +1732,15 @@ function Resolve-DtJobRunContext {
     return [pscustomobject]@{ run_id = $resolvedRunId; run_folder = (Get-DtJobPaths -RunFolder $RunFolder).Root; build_state_path = $statePath; entry = $entry }
 }
 
+. (Join-Path $PSScriptRoot 'approval-archive.ps1')
+
 function Get-DtJobApprovals {
     param([Parameter(Mandatory)][string]$RunFolder)
     $path = (Get-DtJobPaths -RunFolder $RunFolder).Approvals
     if (Test-Path -LiteralPath $path) {
         $parsed = Read-DtJobText -Path $path | ConvertFrom-DtJobJsonText
         $delegateRecord = if ($parsed.PSObject.Properties['delegate']) { $parsed.delegate } else { $null }
-        return [pscustomobject]@{ awaiting = $parsed.awaiting; approvals = @($parsed.approvals | Where-Object { $null -ne $_ }); delegate = $delegateRecord; director_replacements = @(if ($parsed.PSObject.Properties['director_replacements']) { $parsed.director_replacements | Where-Object { $null -ne $_ } }) }
+        return [pscustomobject]@{ awaiting = $parsed.awaiting; approvals = @($parsed.approvals | Where-Object { $null -ne $_ } | ForEach-Object { Expand-DtApprovalReceipt $_ $RunFolder }); delegate = $delegateRecord; director_replacements = @(if ($parsed.PSObject.Properties['director_replacements']) { $parsed.director_replacements | Where-Object { $null -ne $_ } }) }
     }
     return [pscustomobject]@{ awaiting = $null; approvals = @(); delegate = $null }
 }
@@ -1747,7 +1749,11 @@ function Save-DtJobApprovals {
     param([Parameter(Mandatory)][string]$RunFolder, [Parameter(Mandatory)]$Approvals)
     $delegateRecord = if ($Approvals.PSObject.Properties['delegate']) { $Approvals.delegate } else { $null }
     $history = @(if ($Approvals.PSObject.Properties['director_replacements']) { $Approvals.director_replacements | Where-Object { $null -ne $_ } })
-    $content = [ordered]@{ awaiting = $Approvals.awaiting; approvals = @($Approvals.approvals); delegate = $delegateRecord; director_replacements = $history } | ConvertTo-Json -Depth 10
+    $physicalPath = (Get-DtJobPaths -RunFolder $RunFolder).Approvals
+    $physical = if (Test-Path -LiteralPath $physicalPath) { Read-DtJobText -Path $physicalPath | ConvertFrom-DtJobJsonText } else { [pscustomobject]@{ approvals = @() } }
+    $document = [ordered]@{ awaiting = $Approvals.awaiting; approvals = @(Compress-DtApprovalReceipts @($Approvals.approvals) $physical $RunFolder); delegate = $delegateRecord; director_replacements = $history }
+    if ($physical.PSObject.Properties['authority_rollover']) { $document.authority_rollover = $physical.authority_rollover }
+    $content = $document | ConvertTo-Json -Depth 64
     # Only this writer's authorized change may be repinned. Never bless unrelated stale authority.
     $digestPresent = Test-Path -LiteralPath (Join-Path $RunFolder 'authority-digest.json')
     if ($digestPresent) {

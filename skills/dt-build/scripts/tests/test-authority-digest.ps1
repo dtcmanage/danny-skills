@@ -218,7 +218,7 @@ try {
                 Write-Text $checkpoint $savedCheckpoint
             }
         } else {
-            Assert-True ($boundary.code -ne 0 -and $boundary.text.Contains('AUTHORITY_BOOTSTRAP_BUDGET') -and $boundary.text.Contains('96001 chars') -and $boundary.text.Contains('consolidate or supersede old stop records')) 'hard-over stops with exact count and actionable operator recovery'
+            Assert-True ($boundary.code -ne 0 -and $boundary.text.Contains('AUTHORITY_BOOTSTRAP_BUDGET') -and $boundary.text.Contains('96001 chars') -and $boundary.text.Contains('-Action prepare -ClosedApprovals')) 'hard-over stops with exact count and actionable operator recovery'
             $bad = Invoke-Fixture 'verify-authority-digest.ps1'
             Assert-True ($bad.code -ne 0 -and $bad.text.Contains('AUTHORITY_BOOTSTRAP_BUDGET')) 'independent verifier also stops above hard ceiling'
         }
