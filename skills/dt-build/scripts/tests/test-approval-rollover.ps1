@@ -140,14 +140,73 @@ try {
     Check ($null -eq $final.awaiting -and $final.approvals.Count -eq 21 -and $final.approvals[0].reason -ceq $reasonA) 'approve after hold works and historical rules survive'
     # A later roll consumes newly closed receipts and includes all earlier carried rules.
     $oldDir = $dir
+    $oldClauses = @(Ledger | ForEach-Object clauses)
+    $physical = ConvertFrom-DtApprovalJson (Get-Content -Raw (Join-Path $run 'approvals.json'))
+    $openReason = 'M06 standing restriction: retain every hold and never deploy.'
+    $physical.approvals += @(
+        [pscustomobject]@{ operation = 'm06-consumed'; await_seq = 200; approved_utc = '2026-12-01T00:00:00Z'; reason = $openReason; custom_hold = 'Keep the open milestone pin.' },
+        [pscustomobject]@{ operation = 'm06-queued'; await_seq = 202; approved_utc = '2026-12-01T00:00:00Z'; reason = 'Queued and unapplied.' },
+        [pscustomobject]@{ operation = 'm06-future'; await_seq = 204; approved_utc = '2026-12-01T00:00:00Z'; reason = 'Applied after cursor.' },
+        [pscustomobject]@{ operation = 'm06-current'; await_seq = 206; approved_utc = '2026-12-01T00:00:00Z'; reason = 'Currently awaited.' }
+    )
+    $physical.awaiting = [pscustomobject]@{ operation = 'm06-current'; seq = 206 }
+    Write-Text (Join-Path $run 'approvals.json') (Json $physical)
+    [IO.File]::AppendAllText((Join-Path $run 'acceptance-rows.jsonl'), "`n" + (Json @{ milestone_id = 'M06'; accepted = $false }) + "`n", $utf8)
+    $openEvents = @()
+    foreach ($item in @(@(200,'m06-consumed',201), @(202,'m06-queued',0), @(204,'m06-future',211), @(206,'m06-current',207))) {
+        $openEvents += Json @{ seq = $item[0]; type = 'awaiting_danny'; reason = ('operation ' + $item[1]) }
+        if ($item[2]) { $openEvents += Json @{ seq = $item[2]; type = 'approval_applied'; reason = ('approved ' + $item[1]) } }
+    }
+    [IO.File]::AppendAllText((Join-Path $run 'jobs/events.jsonl'), (($openEvents -join "`n") + "`n"), $utf8)
+    Write-Text $checkpoint ((Get-Content -Raw $checkpoint).Replace('last_consumed_event_seq: 99','last_consumed_event_seq: 209'))
+    $checkpointSha = Sha $checkpoint
+    $beforeSecond = Get-DtJobApprovals -RunFolder $run
+    $dir = Join-Path $run 'authority-rollover/accepted-only'
+    Check ((Roll 'prepare' @('-ClosedApprovals','-CarryAll')).code -eq 0) 'default second rollover still prepares accepted receipts only'
+    Check (-not (@((Ledger).clauses.text) -contains $openReason)) 'open milestone requires explicit opt-in'
     $dir = Join-Path $run 'authority-rollover/second'
-    Write-Text $checkpoint ((Get-Content -Raw $checkpoint).Replace('last_consumed_event_seq: 99','last_consumed_event_seq: 102'))
-    $again = Roll 'prepare' @('-ClosedApprovals','-CarryAll')
+    $refused = Roll 'prepare' @('-ClosedApprovals','-IncludeConsumedOpenMilestone')
+    Check ($refused.code -ne 0 -and $refused.text -match 'CARRY_REQUIRED') 'open milestone mode requires CarryAll'
+    $again = Roll 'prepare' @('-ClosedApprovals','-IncludeConsumedOpenMilestone','-CarryAll')
     Check ($again.code -eq 0) "a second approval rollover prepares: $($again.text)"
     $next = Ledger
     Check (@($next.sources).Count -eq 2 -and @($next.clauses | Where-Object text -CEQ $reasonA).Count -eq 1) 'next roll includes previous authority and newly consumed reasons'
     $origin = @($next.clauses | Where-Object text -CEQ $reasonA)[0].sources[0].path
     Check ($origin -ceq (Join-Path $oldDir 'approvals-original.json')) 'carried approval clause keeps immutable original provenance across rolls'
+    Check (@($next.clauses | Where-Object text -CEQ $openReason).Count -eq 1 -and $next.approval_closure.include_consumed_open_milestone) 'decided consumed open milestone approval extracted with persisted mode'
+    foreach ($clause in $oldClauses) { Check (@($next.clauses | Where-Object { $_.id -ceq $clause.id -and $_.text -ceq $clause.text -and $_.decision -ceq 'carry' }).Count -eq 1) 'stacked rollover carries each prior clause verbatim' }
+    $secondText = Json $next
+    foreach ($target in @($openReason, $reasonA)) {
+        $bad = $secondText | ConvertFrom-Json -Depth 64
+        $drop = @($bad.clauses | Where-Object text -CEQ $target)[0]
+        $drop.decision = 'drop'; $drop.reason = 'consumed'; $drop.evidence = [pscustomobject]@{ event_seq = 201 }
+        Save $bad
+        $refused = Roll 'compose'
+        Check ($refused.code -ne 0 -and $refused.text -match 'CARRY_REQUIRED') 'compose refuses dropping open or prior rolled clause even with evidence'
+        $refused = Roll 'verify'
+        Check ($refused.code -ne 0 -and $refused.text -match 'CARRY_REQUIRED') 'verify independently refuses dropping open or prior rolled clause'
+    }
+    $bad = $secondText | ConvertFrom-Json -Depth 64
+    $targets = @($bad.clauses | Where-Object { $_.text -ceq $openReason -or $_.text -ceq $reasonA })
+    foreach ($clause in $targets) { $clause.decision = 'drop'; $clause.reason = 'consolidated'; $clause.evidence = [pscustomobject]@{ consolidation = 'fixture' } }
+    Save $bad
+    Write-Text (Join-Path $dir 'consolidations.json') (Json @(@{ text = 'Replacement restriction.'; heading = ''; replaces = @($targets.id); why = 'fixture' }))
+    $refused = Roll 'compose'
+    Check ($refused.code -ne 0 -and $refused.text -match 'CARRY_REQUIRED') 'open and prior rolled clauses cannot be consolidated'
+    Remove-Item (Join-Path $dir 'consolidations.json')
+    Write-Text (Join-Path $dir 'clauses-ledger.json') $secondText
+    Check ((Roll 'compose').code -eq 0) 'second compose ignores prior rollover folders and reviews'
+    $preview = Roll 'preview'; Check ($preview.code -eq 0) "second preview: $($preview.text)"
+    $candidate = ConvertFrom-DtApprovalJson (Get-Content -Raw (($preview.text | ConvertFrom-Json).approvals_candidate))
+    Check ($candidate.approvals[-4].PSObject.Properties['archived_receipt'] -and -not $candidate.approvals[-3].PSObject.Properties['archived_receipt'] -and -not $candidate.approvals[-2].PSObject.Properties['archived_receipt'] -and -not $candidate.approvals[-1].PSObject.Properties['archived_receipt']) 'only consumed open receipt archived; queued future and awaited receipts refused'
+    Review
+    Check ((Roll 'verify').code -eq 0) 'second all-carry rollover verifies with persisted opt-in'
+    $installed = Roll 'install'; Check ($installed.code -eq 0) "second rollover installs: $($installed.text)"
+    $digest = Get-Content -Raw (Join-Path $run 'authority-digest.json') | ConvertFrom-Json
+    $records = @($digest.mandatory_paths | Where-Object { $_ -like '*current-authority.md' })
+    Check ($records.Count -eq 1 -and $records[0] -ceq (Join-Path $dir 'current-authority.md') -and (Sha $checkpoint) -ceq $checkpointSha) 'stacked install leaves only new authority record mandatory and checkpoint unchanged'
+    $afterSecond = Get-DtJobApprovals -RunFolder $run
+    Check ((Json $beforeSecond.approvals) -ceq (Json $afterSecond.approvals) -and (Json $beforeSecond.awaiting) -ceq (Json $afterSecond.awaiting)) 'stacked install preserves all hydrated receipts and current await verbatim'
     $dir = $oldDir
     # Immutable archive corruption is refused by every hydrated receipt reader.
     Write-Text (Join-Path $dir 'approvals-original.json') '{}'
