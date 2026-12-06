@@ -1,5 +1,9 @@
 # dt-build — CHANGELOG
 
+## 2.72.2
+
+- dt-job: start the Linux runner under setsid so a caller that kills its process group on exit (a Codex unified-exec command) no longer kills the job (CT202 2026-12-06, j-0001).
+
 ## 2.72.1
 
 - Keep milestone gate guidance within the unchanged skill word budget and finalize the reviewed release contract

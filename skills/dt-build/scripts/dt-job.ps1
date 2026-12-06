@@ -724,7 +724,14 @@ function Start-DtJobRunner {
         $withheld['CC_SESSION_ID'] = $null
         $withheld['CC_SESSION_NAME'] = $null
         $withheld['CC_WORKER'] = '1'
-        $process = Start-Process -FilePath $pwsh -WorkingDirectory $workDir -PassThru -ArgumentList ($runnerArgs -join ' ') `
+        # Start the runner in its own session (setsid execs in place, so the PID is the runner's). Without it the
+        # runner shares the caller's process group, and a Codex unified-exec command that runs `dt-job start`
+        # kills that group when the command ends: CT202 2026-12-06, j-0001 runner and dispatch died 2 s after launch.
+        $setsid = Get-Command setsid -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+        $launchFile = $pwsh
+        $launchArgs = $runnerArgs -join ' '
+        if ($setsid) { $launchFile = $setsid.Source; $launchArgs = ('"' + $pwsh.Replace('"', '\"') + '" ') + $launchArgs }
+        $process = Start-Process -FilePath $launchFile -WorkingDirectory $workDir -PassThru -ArgumentList $launchArgs `
             -RedirectStandardInput '/dev/null' -RedirectStandardOutput (Join-Path $jobDir 'runner-stdout.log') -RedirectStandardError (Join-Path $jobDir 'runner-stderr.log') -Environment $withheld
         $runnerPid = $process.Id
     }
