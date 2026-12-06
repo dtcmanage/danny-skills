@@ -39,18 +39,64 @@ function Get-ClosedApprovalState {
     }
     $closure = [ordered]@{ acceptance_sha256 = (Get-FileSha $acceptancePath); events_sha256 = (Get-FileSha $eventsPath); cursor = $cursor; indices = @($eligible) }
     if ($IncludeConsumedOpenMilestone) { $closure.include_consumed_open_milestone = $true }
-    return [pscustomobject]@{ document = $document; closure = $closure; open_indices = @($openIndices) }
+    return [pscustomobject]@{ document = $document; closure = $closure; open_indices = @($openIndices); accepted = $accepted }
 }
 
 function Get-ClosedApprovalSources {
     $state = Get-ClosedApprovalState
-    if (-not $state.closure.indices.Count) { throw 'AUTHORITY_APPROVAL_NONE: no eligible decided, consumed approval (open milestones require -IncludeConsumedOpenMilestone -CarryAll)' }
+    if (-not $state.closure.indices.Count -and -not $state.document.PSObject.Properties['authority_rollover']) { throw 'AUTHORITY_APPROVAL_NONE: no eligible decided, consumed approval (open milestones require -IncludeConsumedOpenMilestone)' }
     $sources = @((Join-Path $RunFolder 'approvals.json'))
     if ($state.document.PSObject.Properties['authority_rollover']) {
         $sources += [IO.Path]::GetFullPath((Join-Path $RunFolder ([string]$state.document.authority_rollover)))
     }
     $script:ClosedApprovalState = $state
     return [pscustomobject]@{ boundary = ''; sources = @($sources | Sort-Object -Unique) }
+}
+
+function Test-ApprovalMilestoneAccepted([string]$Milestone) {
+    return $script:ClosedApprovalState.accepted.ContainsKey($Milestone) -and $script:ClosedApprovalState.accepted[$Milestone]
+}
+
+function Get-ApprovalClauseMilestones($Clause) {
+    # Resolve every immutable receipt origin, not a mutable/deduplicated heading or
+    # the milestone of the latest rollover. Consolidations retain all original scopes.
+    foreach ($origin in @($Clause.sources)) {
+        if ([string]$origin.locator -notmatch '^json:/approvals/(\d+)(?:/|$)') { 'unknown'; continue }
+        $index = [int]$Matches[1]
+        $path = Resolve-RunPath ([string]$origin.path)
+        if ($path -eq (Join-Path $RolloverDirectory 'approvals-original.json') -and -not (Test-Path -LiteralPath $path)) { $path = Join-Path $RunFolder 'approvals.json' }
+        if (-not (Test-Path -LiteralPath $path)) { 'unknown'; continue }
+        if (-not $script:ApprovalOriginCache) { $script:ApprovalOriginCache = @{} }
+        if (-not $script:ApprovalOriginCache.ContainsKey($path)) { $script:ApprovalOriginCache[$path] = ConvertFrom-DtApprovalJson (Read-Utf8 $path) }
+        $document = $script:ApprovalOriginCache[$path]
+        if ($index -ge @($document.approvals).Count) { 'unknown'; continue }
+        $receipt = Expand-DtApprovalReceipt $document.approvals[$index] $RunFolder
+        if ([string]$receipt.operation -match '^(m\d+)-') { $Matches[1] } else { 'unknown' }
+    }
+}
+
+function Test-ApprovalClauseDecision($Original, $Decision, $Ledger, $Consolidations) {
+    if ($Decision.decision -eq 'carry') { return }
+    if ($Decision.decision -ne 'drop') { 'AUTHORITY_APPROVAL_GUARD: approval authority must be carried or decided with evidence'; return }
+    # Class guard intentionally errs toward carry. A consolidation preserves the
+    # restriction under the existing independent covers verdict; it cannot discard it.
+    $protected = '(?i)\b(holds?|restrictions?|never|must\s+not|do\s+not|prohibit\w*|forbid\w*|live[ -]+post\w*|issuance|mail|source[ -]+collection|job[ -]+activation|auto[ -]?approve|VM[ -]?290|10903|10937|November|watermark|caps?|pins?)\b'
+    $consolidated = $Decision.reason -ceq 'consolidated' -and $Decision.evidence -and $Decision.evidence.PSObject.Properties['consolidation']
+    if ($Original.text -match $protected -and -not $consolidated) {
+        'AUTHORITY_APPROVAL_HOLD: protected hold/restriction must be carried or preserved by a reviewed consolidation'
+    }
+    $open = @(Get-ApprovalClauseMilestones $Original | Where-Object { -not (Test-ApprovalMilestoneAccepted $_) })
+    if (-not $open.Count) { return }
+    if ($consolidated) {
+        # Membership and covers are independently enforced by Test-Evidence/verify.
+        return
+    }
+    $supersedes = $false
+    if ($Decision.reason -ceq 'superseded' -and $Decision.evidence -and $Decision.evidence.PSObject.Properties['clause']) {
+        $targets = @($Ledger.clauses | Where-Object { $_.id -ceq [string]$Decision.evidence.clause -and $_.id -cne $Original.id -and $_.decision -ceq 'carry' })
+        $supersedes = $targets.Count -eq 1
+    }
+    if (-not $supersedes) { "AUTHORITY_APPROVAL_OPEN_MILESTONE: $($open -join ', ') is not accepted; require superseded evidence naming a carried clause or a covering consolidation" }
 }
 
 function Split-ClosedApprovalClauses([string]$Path, [string]$Text) {

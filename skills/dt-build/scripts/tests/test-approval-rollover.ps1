@@ -165,9 +165,7 @@ try {
     Check ((Roll 'prepare' @('-ClosedApprovals','-CarryAll')).code -eq 0) 'default second rollover still prepares accepted receipts only'
     Check (-not (@((Ledger).clauses.text) -contains $openReason)) 'open milestone requires explicit opt-in'
     $dir = Join-Path $run 'authority-rollover/second'
-    $refused = Roll 'prepare' @('-ClosedApprovals','-IncludeConsumedOpenMilestone')
-    Check ($refused.code -ne 0 -and $refused.text -match 'CARRY_REQUIRED') 'open milestone mode requires CarryAll'
-    $again = Roll 'prepare' @('-ClosedApprovals','-IncludeConsumedOpenMilestone','-CarryAll')
+    $again = Roll 'prepare' @('-ClosedApprovals','-IncludeConsumedOpenMilestone')
     Check ($again.code -eq 0) "a second approval rollover prepares: $($again.text)"
     $next = Ledger
     Check (@($next.sources).Count -eq 2 -and @($next.clauses | Where-Object text -CEQ $reasonA).Count -eq 1) 'next roll includes previous authority and newly consumed reasons'
@@ -182,17 +180,18 @@ try {
         $drop.decision = 'drop'; $drop.reason = 'consumed'; $drop.evidence = [pscustomobject]@{ event_seq = 201 }
         Save $bad
         $refused = Roll 'compose'
-        Check ($refused.code -ne 0 -and $refused.text -match 'CARRY_REQUIRED') 'compose refuses dropping open or prior rolled clause even with evidence'
+        Check ($refused.code -ne 0 -and $refused.text -match 'AUTHORITY_APPROVAL_HOLD') 'compose refuses dropping protected hold even with evidence'
         $refused = Roll 'verify'
-        Check ($refused.code -ne 0 -and $refused.text -match 'CARRY_REQUIRED') 'verify independently refuses dropping open or prior rolled clause'
+        Check ($refused.code -ne 0 -and $refused.text -match 'AUTHORITY_APPROVAL_HOLD') 'verify independently refuses dropping protected hold'
     }
     $bad = $secondText | ConvertFrom-Json -Depth 64
     $targets = @($bad.clauses | Where-Object { $_.text -ceq $openReason -or $_.text -ceq $reasonA })
     foreach ($clause in $targets) { $clause.decision = 'drop'; $clause.reason = 'consolidated'; $clause.evidence = [pscustomobject]@{ consolidation = 'fixture' } }
     Save $bad
     Write-Text (Join-Path $dir 'consolidations.json') (Json @(@{ text = 'Replacement restriction.'; heading = ''; replaces = @($targets.id); why = 'fixture' }))
-    $refused = Roll 'compose'
-    Check ($refused.code -ne 0 -and $refused.text -match 'CARRY_REQUIRED') 'open and prior rolled clauses cannot be consolidated'
+    Check ((Roll 'compose').code -eq 0) 'open and prior rolled clauses may enter independent consolidation review'
+    Review 'loosens'
+    Check ((Roll 'verify').text -match 'loosens') 'verify refuses loosening of open and prior rolled clauses'
     Remove-Item (Join-Path $dir 'consolidations.json')
     Write-Text (Join-Path $dir 'clauses-ledger.json') $secondText
     Check ((Roll 'compose').code -eq 0) 'second compose ignores prior rollover folders and reviews'
@@ -207,6 +206,62 @@ try {
     Check ($records.Count -eq 1 -and $records[0] -ceq (Join-Path $dir 'current-authority.md') -and (Sha $checkpoint) -ceq $checkpointSha) 'stacked install leaves only new authority record mandatory and checkpoint unchanged'
     $afterSecond = Get-DtJobApprovals -RunFolder $run
     Check ((Json $beforeSecond.approvals) -ceq (Json $afterSecond.approvals) -and (Json $beforeSecond.awaiting) -ceq (Json $afterSecond.awaiting)) 'stacked install preserves all hydrated receipts and current await verbatim'
+    # One-shot instructions may now be removed with acceptance-row evidence,
+    # including when the original receipt was archived by an earlier rollover.
+    $physical = ConvertFrom-DtApprovalJson (Get-Content -Raw (Join-Path $run 'approvals.json'))
+    $physical.approvals += @(
+        [pscustomobject]@{ operation = 'm01-oneshot'; await_seq = 300; approved_utc = '2026-12-01T00:00:00Z'; reason = 'Re-dispatch j-0010 for the accepted result.' },
+        [pscustomobject]@{ operation = 'm06-oneshot'; await_seq = 302; approved_utc = '2026-12-01T00:00:00Z'; reason = 'Re-dispatch j-0011 for the current result.' }
+    )
+    Write-Text (Join-Path $run 'approvals.json') (Json $physical)
+    foreach ($item in @(@(300,'m01-oneshot'), @(302,'m06-oneshot'))) {
+        [IO.File]::AppendAllText((Join-Path $run 'jobs/events.jsonl'), (Json @{ seq = $item[0]; type = 'awaiting_danny'; reason = ('operation ' + $item[1]) }) + "`n" + (Json @{ seq = ($item[0]+1); type = 'approval_applied'; reason = ('approved ' + $item[1]) }) + "`n", $utf8)
+    }
+    Write-Text $checkpoint ((Get-Content -Raw $checkpoint).Replace('last_consumed_event_seq: 209','last_consumed_event_seq: 309'))
+    $dir = Join-Path $run 'authority-rollover/decisions'
+    Check ((Roll 'prepare' @('-ClosedApprovals','-IncludeConsumedOpenMilestone')).code -eq 0) 'prepare decision fixtures'
+    $decisionLedger = Ledger
+    $acceptedClause = @($decisionLedger.clauses | Where-Object text -like '*j-0010*')[0]
+    $openClause = @($decisionLedger.clauses | Where-Object text -like '*j-0011*')[0]
+    $holdClause = @($decisionLedger.clauses | Where-Object text -CEQ $reasonA)[0]
+    $decisionsPath = Join-Path $dir 'decisions.json'
+    $beforeDecide = Sha (Join-Path $dir 'clauses-ledger.json')
+    Write-Text $decisionsPath (Json @{ ($openClause.id) = @{ decision = 'drop'; reason = 'consumed'; evidence = @{ event_seq = 303 } } })
+    $rejected = Roll 'decide'
+    Check ($rejected.code -ne 0 -and $rejected.text -match 'OPEN_MILESTONE' -and (Sha (Join-Path $dir 'clauses-ledger.json')) -ceq $beforeDecide) 'open milestone drop without carried supersession refused atomically'
+    Write-Text $decisionsPath (Json @{ ($holdClause.id) = @{ decision = 'drop'; reason = 'closed'; evidence = @{ acceptance_row = @{ milestone_id = 'M01' } } } })
+    Check ((Roll 'decide').text -match 'AUTHORITY_APPROVAL_HOLD') 'worker decisions cannot drop a hold with acceptance evidence'
+    Write-Text $decisionsPath (Json @{ ($acceptedClause.id) = @{ decision = 'drop'; reason = 'consumed'; evidence = @{ acceptance_row = @{ milestone_id = 'M01' } } } })
+    Check ((Roll 'decide').code -eq 0) 'accepted milestone drop with acceptance-row evidence applied'
+    Check ((Roll 'compose').code -eq 0) 'compose accepted drop'
+    Review
+    $acceptedVerify = Roll 'verify'
+    Check ($acceptedVerify.code -eq 0) "acceptance-row evidence verifies: $($acceptedVerify.text)"
+    Check (@((Ledger).clauses | Where-Object { $_.id -ceq $openClause.id -and $_.decision -ceq 'carry' }).Count -eq 1) 'stacked rollover carries clauses omitted from worker decisions'
+    # Archive both one-shots carried, then decide them through prior provenance.
+    Write-Text $decisionsPath (Json @{ ($acceptedClause.id) = 'carry' })
+    Check ((Roll 'decide').code -eq 0 -and (Roll 'compose').code -eq 0) 'carry decision restores one-shot before archival'
+    Review
+    Check ((Roll 'install').code -eq 0) 'install carried one-shot fixture'
+    $dir = Join-Path $run 'authority-rollover/decisions-stacked'
+    Check ((Roll 'prepare' @('-ClosedApprovals')).code -eq 0) 'prepare pruning-only stack without newly eligible receipts'
+    $decisionsPath = Join-Path $dir 'decisions.json'
+    Write-Text $decisionsPath (Json @{ ($acceptedClause.id) = @{ decision = 'drop'; reason = 'closed'; evidence = @{ acceptance_row = @{ milestone_id = 'M01' } } } })
+    Check ((Roll 'decide').code -eq 0 -and (Roll 'compose').code -eq 0) 'prior rolled one-shot may be dropped with original acceptance evidence'
+    Review
+    Check ((Roll 'verify').code -eq 0) 'stacked acceptance drop passes independent-review verifier'
+    Write-Text $decisionsPath (Json @{ ($openClause.id) = @{ decision = 'drop'; reason = 'consumed'; evidence = @{ event_seq = 303 } } })
+    Check ((Roll 'decide').text -match 'OPEN_MILESTONE') 'stacked original open milestone remains protected'
+    Write-Text $decisionsPath (Json @{ ($openClause.id) = @{ decision = 'drop'; reason = 'superseded'; evidence = @{ clause = $holdClause.id } } })
+    Check ((Roll 'decide').code -eq 0 -and (Roll 'compose').code -eq 0) 'open milestone supersession may proceed to independent review'
+    # A review must still independently establish semantic coverage of supersession.
+    Review
+    $reviewPath = Join-Path $dir 'review.json'
+    $reviewBody = Get-Content -Raw $reviewPath | ConvertFrom-Json -Depth 64
+    @($reviewBody.verdicts | Where-Object clause -eq $openClause.id)[0].verdict = 'live'
+    Write-Text $reviewPath (Json $reviewBody)
+    Write-Text "$reviewPath.provenance.json" (Json @{ pass = $true; single_dispatch = $true; output_sha256 = (Sha $reviewPath); prompt_sha256 = (Sha (Join-Path $dir 'review-prompt.md')) })
+    Check ((Roll 'verify').text -match 'is live') 'review refuses unsupported open milestone supersession'
     $dir = $oldDir
     # Immutable archive corruption is refused by every hydrated receipt reader.
     Write-Text (Join-Path $dir 'approvals-original.json') '{}'

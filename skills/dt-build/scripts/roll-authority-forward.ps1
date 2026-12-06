@@ -16,16 +16,18 @@
 # (operator-notes.json, build-state.md, build-plan.md, the checkpoint) are never rolled.
 # -ClosedApprovals archives consumed receipts through the same pipeline; live receipts stay mandatory.
 param(
-    [Parameter(Mandatory)][ValidateSet('prepare', 'compose', 'preview', 'verify', 'install')][string]$Action,
+    [Parameter(Mandatory)][ValidateSet('prepare', 'decide', 'compose', 'preview', 'verify', 'install')][string]$Action,
     [Parameter(Mandatory)][string]$RunFolder,
     [Parameter(Mandatory)][string]$BuildStatePath,
     # The rollover folder from prepare; prepare creates RUN/authority-rollover/<utc stamp> when omitted.
     [string]$RolloverDirectory,
+    # decide: keyed clause decisions drafted by a worker; defaults to ROLLOVER/decisions.json.
+    [string]$DecisionsPath,
     # install: write the checkpoint candidate and report, without replacing the live checkpoint.
     [switch]$CandidateOnly,
     # Explicit lifecycle mode: archive only decided, consumed receipts for accepted milestones.
     [switch]$ClosedApprovals,
-    # Opt in to decided, consumed receipts whose milestone is still open; carry verbatim only.
+    # Opt in to decided, consumed receipts whose milestone is still open; guarded decisions apply.
     [switch]$IncludeConsumedOpenMilestone,
     # Safe operator default for lifecycle recovery: keep every extracted clause verbatim.
     [switch]$CarryAll
@@ -151,10 +153,6 @@ function Get-Clauses([string[]]$Sources) {
         foreach ($part in $parts) {
             $id = Get-ClauseId $part.text
             $structural = [bool]($part.PSObject.Properties['structural'] -and $part.structural)
-            # A stacked approval rollover replaces its predecessor. Every prior clause
-            # remains live, as does every newly archived open-milestone clause.
-            $mustCarry = [bool]($ClosedApprovals -and ($path -ne (Join-Path $RunFolder 'approvals.json') -or
-                ($part.PSObject.Properties['must_carry'] -and $part.must_carry)))
             if ($byId.Contains($id)) {
                 $row = $byId[$id]
                 foreach ($origin in $part.origins) { $row.sources += $origin }
@@ -162,10 +160,9 @@ function Get-Clauses([string[]]$Sources) {
                 # label visible in the mandatory record when its reason is deduplicated.
                 if ($ClosedApprovals -and $part.heading -and $part.heading -cne $row.heading) { $row.heading += '; ' + ($part.heading -replace '^##\s+', '') }
                 $row.structural = $row.structural -and $structural
-                $row.must_carry = $row.must_carry -or $mustCarry
                 continue
             }
-            $byId[$id] = [pscustomobject][ordered]@{ id = $id; text = $part.text; heading = $part.heading; sources = @($part.origins); structural = $structural; must_carry = $mustCarry }
+            $byId[$id] = [pscustomobject][ordered]@{ id = $id; text = $part.text; heading = $part.heading; sources = @($part.origins); structural = $structural }
         }
     }
     return @($byId.Values)
@@ -267,7 +264,7 @@ function Get-ReviewPromptText($Ledger, [string]$LedgerSha, $Consolidations) {
     $lines.Add("Judge independently: never open, search for or rely on any earlier review of this or any other rollover (review*.json, attempt*-review*, files under authority-rollover/_review-archive). Your evidence is the ledger, the consolidations file and the run's records.")
     if ($ClosedApprovals) {
         $lines.Add('Closed-approval mode: original receipts are preserved byte-for-byte in approvals-original.json; dt-job hydrates archive references. Check closure against acceptance-rows.jsonl, approval_applied events and the checkpoint cursor. An accepted milestone does NOT close standing patterns, holds, caps or pins in its approval reasons. Confirm every live restriction is carried verbatim or covered with strictest values. Unknown fields are clauses too. Carry when in doubt. Return archive_verdict="safe" only if no live authority was lost; otherwise "unsafe".')
-        $lines.Add('Every clause from the prior rolled record must be carried verbatim. When include_consumed_open_milestone is enabled in approval_closure, milestone acceptance is not required: exactly one matching consumed approval_applied event is still required, and every open-milestone clause must be carried verbatim. Drop or consolidation of these clauses is forbidden.')
+        $lines.Add('Prior rolled and archived approval clauses use the same carry/drop/consolidate decisions. Check acceptance for EVERY milestone in the immutable receipt origins, including stacked rollovers. Never drop a clause of a not-yet-accepted milestone unless superseded by a carried clause (or preserved in a covers consolidation). Never discard holds/restrictions: live posting, issuance, mail, source collection, job activation, autoapprove, VM290, 10903/10937 and the November watermark. Protected classes must remain carried or fully preserved in a strictest-wins consolidation. Confirm the superseding clause actually covers the old scope and restrictions. Acceptance proves one-shot work completed, never that standing authority expired. Carry when in doubt.')
     }
     $lines.Add('')
     $items = @($Consolidations.items)
@@ -338,6 +335,13 @@ function Test-Evidence($Clause, $Ledger, [string]$EventsPath, $Consolidations) {
         if (-not $found) { return "event seq $seq not in jobs/events.jsonl" }
         return $null
     }
+    if ($names -contains 'acceptance_row') {
+        $milestone = [string]$evidence.acceptance_row.milestone_id
+        $scope = @(Get-ApprovalClauseMilestones $Clause)
+        if (-not $ClosedApprovals -or -not $milestone -or $milestone -notin $scope) { return 'acceptance_row must name a milestone in the clause approval origins' }
+        if (-not (Test-ApprovalMilestoneAccepted $milestone)) { return "acceptance_row: milestone $milestone is not accepted" }
+        return $null
+    }
     if ($names -contains 'clause') {
         $target = @($Ledger.clauses | Where-Object id -eq ([string]$evidence.clause))
         if ($target.Count -ne 1) { return "superseding clause $($evidence.clause) is not a carried clause" }
@@ -349,7 +353,7 @@ function Test-Evidence($Clause, $Ledger, [string]$EventsPath, $Consolidations) {
         if ($target[0].decision -ne 'carry') { return "superseding clause $($evidence.clause) is not a carried clause or a clause consolidated into a carried one" }
         return $null
     }
-    return 'evidence must be quote {path,text}, event_seq, or clause'
+    return 'evidence must be quote {path,text}, event_seq, acceptance_row {milestone_id}, or clause'
 }
 
 function Invoke-Verify([string]$Directory, [switch]$Preview) {
@@ -379,7 +383,9 @@ function Invoke-Verify([string]$Directory, [switch]$Preview) {
     $eventsPath = Join-Path $RunFolder 'jobs/events.jsonl'
     foreach ($clause in $data.clauses) {
         $row = $freshById[[string]$clause.id]
-        if ($row -and $row.must_carry -and $clause.decision -cne 'carry') { $errors.Add("$($clause.id): AUTHORITY_APPROVAL_CARRY_REQUIRED: prior rolled and open-milestone clauses must be carried verbatim; drop/consolidate refused") }
+        if ($ClosedApprovals -and $row) {
+            foreach ($problem in @(Test-ApprovalClauseDecision $row $clause $data $consolidations)) { $errors.Add("$($clause.id): $problem") }
+        }
         if ($row -and $row.text -cne [string]$clause.text) { $errors.Add("$($clause.id): ledger text differs from the source") }
         if ($row -and (($row.sources | ConvertTo-Json -Depth 8 -Compress) -cne ($clause.sources | ConvertTo-Json -Depth 8 -Compress) -or $row.heading -cne $clause.heading)) { $errors.Add("$($clause.id): ledger origins or heading differs from the source") }
         switch ([string]$clause.decision) {
@@ -482,14 +488,13 @@ if ($IncludeConsumedOpenMilestone -and -not $ClosedApprovals) { throw 'AUTHORITY
 switch ($Action) {
     'prepare' {
         $current = Get-RollableSources
-        if ($IncludeConsumedOpenMilestone -and -not $CarryAll) { throw 'AUTHORITY_APPROVAL_CARRY_REQUIRED: -IncludeConsumedOpenMilestone requires -CarryAll' }
         if (-not $RolloverDirectory) { $RolloverDirectory = Join-Path $RunFolder ('authority-rollover/' + [datetime]::UtcNow.ToString('yyyyMMdd-HHmmss')) }
         $RolloverDirectory = [IO.Path]::GetFullPath($RolloverDirectory)
         if ($ClosedApprovals -and ([IO.Path]::GetRelativePath($RunFolder, $RolloverDirectory)).StartsWith('..')) { throw 'AUTHORITY_APPROVAL_DIRECTORY: rollover must be inside the run' }
         if (Test-Path -LiteralPath (Join-Path $RolloverDirectory 'clauses-ledger.json')) { throw "AUTHORITY_ROLLOVER_EXISTS: $RolloverDirectory already has a ledger" }
         [IO.Directory]::CreateDirectory($RolloverDirectory) | Out-Null
         $clauses = @(Get-Clauses $current.sources | ForEach-Object {
-            [pscustomobject][ordered]@{ id = $_.id; text = $_.text; heading = $_.heading; sources = @($_.sources); decision = $(if ($_.structural) { 'structural' } elseif ($CarryAll) { 'carry' } else { $null }); reason = $null; evidence = $null }
+            [pscustomobject][ordered]@{ id = $_.id; text = $_.text; heading = $_.heading; sources = @($_.sources); decision = $(if ($_.structural) { 'structural' } elseif ($CarryAll -or ($ClosedApprovals -and ($script:ClosedApprovalState.document.PSObject.Properties['authority_rollover'] -or $IncludeConsumedOpenMilestone))) { 'carry' } else { $null }); reason = $null; evidence = $null }
         })
         $ledgerPath = Join-Path $RolloverDirectory 'clauses-ledger.json'
         $ledger = [ordered]@{
@@ -499,7 +504,7 @@ switch ($Action) {
             prepared_at_utc = [datetime]::UtcNow.ToString('o')
             ledger_path = $ledgerPath
             previous_boundary = $current.boundary
-            decision_rules = "Set decision to carry or drop on every clause whose decision is null. A drop needs reason ($($script:DropReasons -join '|')) and evidence: {quote:{path,text}} found in that file, {event_seq:N} in jobs/events.jsonl, or {clause:'c-...'} naming the carried clause that supersedes it (or a clause consolidated into a carried one). Several restatements of one rule may be replaced by one consolidated clause in $($script:ConsolidationsName) ([{text, heading, replaces:[c-ids], why}]) that keeps every restriction of each, with the strictest value winning; mark each replaced clause drop, reason consolidated, evidence {consolidation:'<id of that text>'}. Carry when in doubt. Never edit id, text, heading or sources."
+            decision_rules = "Use -Action decide -DecisionsPath decisions.json to apply keyed clause decisions, or decide null clauses in this ledger. A drop needs reason ($($script:DropReasons -join '|')) and evidence: {quote:{path,text}}, {event_seq:N}, {acceptance_row:{milestone_id:'M01'}} for an accepted approval milestone, or {clause:'c-...'} naming its carried superseding clause. Open-milestone clauses require carried supersession or a covering consolidation; protected holds cannot be discarded. Consolidations in $($script:ConsolidationsName) ([{text, heading, replaces:[c-ids], why}]) preserve every restriction with strictest values; mark replacements drop, reason consolidated, evidence {consolidation:'<id>'}. Every drop needs an independent stale verdict; every consolidation needs covers. Carry when in doubt. Never edit id, text, heading or sources."
             sources = @($current.sources | ForEach-Object { [ordered]@{ path = $_; sha256 = (Get-FileSha $_); chars = (Read-Utf8 $_).Length } })
             clauses = $clauses
         }
@@ -511,6 +516,53 @@ switch ($Action) {
         Write-Utf8 $ledgerPath ($ledger | ConvertTo-Json -Depth 32)
         [ordered]@{ status = 'prepared'; rollover_directory = $RolloverDirectory; ledger = $ledgerPath; source_records = $current.sources.Count; clauses = $clauses.Count; to_decide = @($clauses | Where-Object { $null -eq $_.decision }).Count; next = 'decide every null clause in the ledger, then -Action compose' } | ConvertTo-Json -Compress
     }
+    'decide' {
+        if (-not $RolloverDirectory) { throw 'AUTHORITY_ROLLOVER_DIRECTORY: pass -RolloverDirectory from prepare' }
+        if (-not $DecisionsPath) { $DecisionsPath = Join-Path $RolloverDirectory 'decisions.json' }
+        $decisions = Read-Utf8 $DecisionsPath | ConvertFrom-Json -AsHashtable -Depth 32
+        if ($decisions -isnot [Collections.IDictionary]) { throw 'AUTHORITY_ROLLOVER_DECISIONS: expected clause-id keyed object' }
+        $ledger = Get-Ledger $RolloverDirectory
+        $byId = @{}; foreach ($clause in $ledger.data.clauses) { $byId[[string]$clause.id] = $clause }
+        foreach ($id in $decisions.Keys) {
+            if (-not $byId.ContainsKey($id)) { throw "AUTHORITY_ROLLOVER_DECISIONS: unknown clause $id" }
+            $inputDecision = $decisions[$id]
+            $choice = if ($inputDecision -is [string]) { $inputDecision } else { [string]$inputDecision['decision'] }
+            $clause = $byId[$id]
+            if ($clause.decision -eq 'structural') { throw "AUTHORITY_ROLLOVER_DECISIONS: structural clause $id cannot be decided" }
+            $clause.reason = $null; $clause.evidence = $null
+            switch -CaseSensitive ($choice) {
+                'carry' { $clause.decision = 'carry' }
+                'drop' {
+                    $clause.decision = 'drop'; $clause.reason = [string]$inputDecision['reason']
+                    $clause.evidence = $inputDecision['evidence'] | ConvertTo-Json -Depth 16 | ConvertFrom-Json -Depth 16
+                }
+                'consolidated' {
+                    $clause.decision = 'drop'; $clause.reason = 'consolidated'
+                    $clause.evidence = [pscustomobject]@{ consolidation = [string]$inputDecision['consolidation'] }
+                }
+                default { throw "AUTHORITY_ROLLOVER_DECISIONS: $id must be carry, drop or consolidated" }
+            }
+        }
+        $consolidations = Get-Consolidations $RolloverDirectory
+        $current = Get-RollableSources
+        $fresh = @{}; foreach ($row in @(Get-Clauses $current.sources)) { $fresh[$row.id] = $row }
+        foreach ($clause in $ledger.data.clauses) {
+            if ($ClosedApprovals -and $fresh.ContainsKey($clause.id)) {
+                $problems = @(Test-ApprovalClauseDecision $fresh[$clause.id] $clause $ledger.data $consolidations)
+                if ($problems.Count) { throw "AUTHORITY_ROLLOVER_DECISIONS: $($clause.id): $($problems -join '; ')" }
+            }
+            if ($clause.decision -eq 'drop') {
+                if ($clause.reason -notin $script:DropReasons) { throw "AUTHORITY_ROLLOVER_DECISIONS: invalid drop reason for $($clause.id)" }
+                $problem = Test-Evidence $clause $ledger.data (Join-Path $RunFolder 'jobs/events.jsonl') $consolidations
+                if ($problem) { throw "AUTHORITY_ROLLOVER_DECISIONS: $($clause.id): $problem" }
+            }
+        }
+        # Validate the whole batch before replacing the ledger; compose invalidates stale reviews.
+        $temp = "$($ledger.path).$([guid]::NewGuid().ToString('N')).tmp"
+        try { Write-Utf8 $temp ($ledger.data | ConvertTo-Json -Depth 64); [IO.File]::Move($temp, $ledger.path, $true) }
+        finally { if (Test-Path -LiteralPath $temp) { [IO.File]::Delete($temp) } }
+        [ordered]@{ status = 'decided'; decisions = $decisions.Count; ledger = $ledger.path; next = '-Action compose, preview, independent review, verify and install' } | ConvertTo-Json -Compress
+    }
     'compose' {
         if (-not $RolloverDirectory) { throw 'AUTHORITY_ROLLOVER_DIRECTORY: pass -RolloverDirectory from prepare' }
         $ledger = Get-Ledger $RolloverDirectory
@@ -520,10 +572,11 @@ switch ($Action) {
         $consolidations = Get-Consolidations $RolloverDirectory
         if ($ClosedApprovals) {
             $current = Get-RollableSources
-            $protected = @(Get-Clauses $current.sources | Where-Object must_carry | ForEach-Object id)
-            if (@($ledger.data.clauses | Where-Object { $_.id -in $protected -and $_.decision -cne 'carry' }).Count -or
-                @($consolidations.items | Where-Object { @($_.replaces | Where-Object { $_ -in $protected }).Count }).Count) {
-                throw 'AUTHORITY_APPROVAL_CARRY_REQUIRED: prior rolled and open-milestone clauses must be carried verbatim; drop/consolidate refused'
+            $fresh = @{}; foreach ($row in @(Get-Clauses $current.sources)) { $fresh[$row.id] = $row }
+            foreach ($clause in $ledger.data.clauses) {
+                if (-not $fresh.ContainsKey($clause.id)) { continue }
+                $problems = @(Test-ApprovalClauseDecision $fresh[$clause.id] $clause $ledger.data $consolidations)
+                if ($problems.Count) { throw "$($clause.id): $($problems -join '; ')" }
             }
         }
         $recordPath = Join-Path $RolloverDirectory 'current-authority.md'
