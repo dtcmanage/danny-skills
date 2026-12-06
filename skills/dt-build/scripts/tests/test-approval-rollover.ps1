@@ -110,6 +110,9 @@ try {
     foreach ($c in $bad.clauses) { $c.decision = 'drop'; $c.reason = 'consolidated'; $c.evidence = [pscustomobject]@{ consolidation = $script:consolidationId } }
     Save $bad
     Write-Text (Join-Path $dir 'consolidations.json') (Json @(@{ text = $weak; heading = ''; replaces = @($bad.clauses.id); why = 'fixture loosening' }))
+    $consolidatedDecisions = @{}; foreach ($clause in $bad.clauses) { $consolidatedDecisions[$clause.id] = 'consolidated' }
+    Write-Text (Join-Path $dir 'decisions.json') (Json $consolidatedDecisions)
+    Check ((Roll 'decide').code -eq 0) 'consolidated shorthand resolves unique replacement from consolidations file'
     $null = Roll 'compose'; Review 'loosens'
     $rejected = Roll 'verify'
     Check ($rejected.code -ne 0 -and $rejected.text -match 'loosens') 'verify refuses a loosening consolidation'
@@ -227,6 +230,8 @@ try {
     $holdClause = @($decisionLedger.clauses | Where-Object text -CEQ $reasonA)[0]
     $decisionsPath = Join-Path $dir 'decisions.json'
     $beforeDecide = Sha (Join-Path $dir 'clauses-ledger.json')
+    Write-Text $decisionsPath (Json @{ ($acceptedClause.id) = 'carry'; 'c-unknown' = 'carry' })
+    Check ((Roll 'decide').text -match 'unknown clause' -and (Sha (Join-Path $dir 'clauses-ledger.json')) -ceq $beforeDecide) 'unknown worker clause id refuses whole batch without writes'
     Write-Text $decisionsPath (Json @{ ($openClause.id) = @{ decision = 'drop'; reason = 'consumed'; evidence = @{ event_seq = 303 } } })
     $rejected = Roll 'decide'
     Check ($rejected.code -ne 0 -and $rejected.text -match 'OPEN_MILESTONE' -and (Sha (Join-Path $dir 'clauses-ledger.json')) -ceq $beforeDecide) 'open milestone drop without carried supersession refused atomically'

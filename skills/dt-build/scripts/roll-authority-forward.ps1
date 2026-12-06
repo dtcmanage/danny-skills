@@ -523,6 +523,7 @@ switch ($Action) {
         if ($decisions -isnot [Collections.IDictionary]) { throw 'AUTHORITY_ROLLOVER_DECISIONS: expected clause-id keyed object' }
         $ledger = Get-Ledger $RolloverDirectory
         $byId = @{}; foreach ($clause in $ledger.data.clauses) { $byId[[string]$clause.id] = $clause }
+        $consolidations = Get-Consolidations $RolloverDirectory
         foreach ($id in $decisions.Keys) {
             if (-not $byId.ContainsKey($id)) { throw "AUTHORITY_ROLLOVER_DECISIONS: unknown clause $id" }
             $inputDecision = $decisions[$id]
@@ -538,12 +539,17 @@ switch ($Action) {
                 }
                 'consolidated' {
                     $clause.decision = 'drop'; $clause.reason = 'consolidated'
-                    $clause.evidence = [pscustomobject]@{ consolidation = [string]$inputDecision['consolidation'] }
+                    $targetId = if ($inputDecision -is [string]) { '' } else { [string]$inputDecision['consolidation'] }
+                    if (-not $targetId) {
+                        $targets = @($consolidations.items | Where-Object { $id -cin $_.replaces })
+                        if ($targets.Count -ne 1) { throw "AUTHORITY_ROLLOVER_DECISIONS: $id needs exactly one consolidation listing it in replaces" }
+                        $targetId = $targets[0].id
+                    }
+                    $clause.evidence = [pscustomobject]@{ consolidation = $targetId }
                 }
                 default { throw "AUTHORITY_ROLLOVER_DECISIONS: $id must be carry, drop or consolidated" }
             }
         }
-        $consolidations = Get-Consolidations $RolloverDirectory
         $current = Get-RollableSources
         $fresh = @{}; foreach ($row in @(Get-Clauses $current.sources)) { $fresh[$row.id] = $row }
         foreach ($clause in $ledger.data.clauses) {
