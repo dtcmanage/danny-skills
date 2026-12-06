@@ -1,5 +1,9 @@
 # dt-build — CHANGELOG
 
+## 2.73.1
+
+- Allow explicit carry-only archival of decided, consumed approvals from open milestones; preserve every prior rolled clause across stacked recovery; clarify preview output placement and high-effort review.
+
 ## 2.73.0
 
 - Add verified closed-approval authority roll-forward with immutable receipts, live-clause carry, archive-aware lifecycle controls, and combined bootstrap preview without a STOP boundary.
