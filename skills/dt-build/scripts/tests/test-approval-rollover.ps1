@@ -60,7 +60,8 @@ try {
         $operation = "m01-ruling-$i"; $seq = $i * 2
         $receipts += [pscustomobject][ordered]@{ operation = $operation; await_seq = $seq; approved_utc = '2026-12-01T00:00:00Z'; reason = $(if ($i % 2) { $reasonA } else { $reasonB }); requested_utc = '2026-12-01T00:00:00Z' }
         $events += (Json @{ seq = $seq; type = 'awaiting_danny'; reason = "operation $operation" })
-        $events += (Json @{ seq = ($seq + 1); type = 'approval_applied'; reason = "approved $operation" })
+        # Queued approvals that apply after the coordinator exits record continuation_requested, not approval_applied.
+        $events += (Json @{ seq = ($seq + 1); type = $(if ($i % 3) { 'approval_applied' } else { 'continuation_requested' }); reason = "approved $operation" })
     }
     # Even an accepted milestone does not make a decision after the cursor consumed.
     $unconsumed = [pscustomobject]@{ operation = 'm01-unconsumed'; await_seq = 100; approved_utc = '2026-12-02T00:00:00.1000000Z'; reason = 'Still live, not consumed.' }

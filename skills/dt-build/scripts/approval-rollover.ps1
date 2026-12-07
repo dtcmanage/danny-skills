@@ -32,7 +32,7 @@ function Get-ClosedApprovalState {
         $await = @($events | Where-Object { $_.seq -eq $receipt.await_seq -and $_.type -eq 'awaiting_danny' -and $_.reason -ceq ('operation ' + $receipt.operation) })
         $nextAwait = @($events | Where-Object { $_.seq -gt $receipt.await_seq -and $_.type -eq 'awaiting_danny' } | Sort-Object seq | Select-Object -First 1)
         $applied = @($events | Where-Object { $_.seq -gt $receipt.await_seq -and $_.seq -le $cursor -and
-            (-not $nextAwait.Count -or $_.seq -lt $nextAwait[0].seq) -and $_.type -eq 'approval_applied' -and $_.reason -ceq ('approved ' + $receipt.operation) })
+            (-not $nextAwait.Count -or $_.seq -lt $nextAwait[0].seq) -and $_.type -in @('approval_applied', 'continuation_requested') -and $_.reason -ceq ('approved ' + $receipt.operation) })
         if ($await.Count -eq 1 -and $applied.Count -eq 1) {
             $eligible.Add($i)
             if (-not $milestoneAccepted) { $openIndices.Add($i) }

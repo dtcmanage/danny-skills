@@ -1,5 +1,9 @@
 # dt-build — CHANGELOG
 
+## 2.74.1
+
+- Count queued approvals applied after the coordinator exits (logged as continuation_requested "approved <op>") as consumed for closed-approval archival, so they no longer pin the authority bootstrap budget.
+
 ## 2.74.0
 
 - Allow guarded carry/drop/consolidate decisions for stacked approval rollovers; add atomic worker decisions, acceptance-row evidence and pruning-only stacks while preserving independent stale/covers review and protected holds.
