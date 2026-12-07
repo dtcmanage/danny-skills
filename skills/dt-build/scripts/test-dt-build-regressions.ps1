@@ -631,7 +631,7 @@ rationale: Framework limitation accepted with visible evidence.
     & pwsh -NoProfile -File (Join-Path $scriptDir 'build-acceptance-ledger.ps1') `
         -RoadmapPath $roadmap -WorkingTree $workingTree -OutDir $stoppedOut -RunFolder $runFolder *> $null
     $stoppedLedger = Get-Content -Raw -LiteralPath (Join-Path $stoppedOut 'build-acceptance-ledger.md')
-    Assert-True ($stoppedLedger -match '\| M01 \| YES \| YES \| NO \| BLOCKED \|') "PASS_WITH_RUN_STOP was collapsed into a clean PASS"
+    Assert-True ($stoppedLedger -match '\| M01 \| YES \| NO \| NO \| BLOCKED \|') "PASS_WITH_RUN_STOP was collapsed into a clean PASS"
 
     # A formatted-but-nonexistent SHA and status-only check cannot fabricate PASS.
     $fakeEvidence = '{"milestone_id":"M01","status":"PASS","commit_sha":"0123456789abcdef0123456789abcdef01234567","checks":[{"status":"PASS"}]}'

@@ -1,5 +1,9 @@
 # dt-build — CHANGELOG
 
+## 2.74.2
+
+- Classify close-out ledger milestones from the acceptance row's status and accepted fields instead of keyword-matching the tests notes, so accepted rows that disclose earlier failed rounds no longer render BLOCKED.
+
 ## 2.74.1
 
 - Count queued approvals applied after the coordinator exits (logged as continuation_requested "approved <op>") as consumed for closed-approval archival, so they no longer pin the authority bootstrap budget.

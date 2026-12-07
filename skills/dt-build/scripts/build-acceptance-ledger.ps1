@@ -243,9 +243,14 @@ foreach ($mid in $milestoneIds) {
     $commitEvidence = Test-CommitEvidence -RepoPath $WorkingTree -CommitSha $commitSha
     $implemented = [bool]$commitEvidence.valid
     $testsText = if ($stored -and ($stored.PSObject.Properties.Name -contains 'tests')) { [string]$stored.tests } else { "" }
-    $hasTestsText = -not [string]::IsNullOrWhiteSpace($testsText) -and
-        $testsText -match '(?i)\bpass(?:ed)?\b' -and
-        $testsText -notmatch '(?i)\b(fail(?:ed|ure)?|error|blocked)\b'
+    # Classify from the row's structured verdict, never from words in the free-text
+    # notes: accepted rows routinely disclose earlier failed rounds (2026-12-07,
+    # books-close-completeness M01-M08 all rendered BLOCKED from "failed" in notes).
+    # status is the verdict; an explicit accepted=false contradicts it and blocks.
+    $rowAccepted = $stored -and -not ($stored.PSObject.Properties['accepted'] -and $stored.accepted -eq $false)
+    $rowStatus = if ($stored -and $stored.PSObject.Properties['status']) { [string]$stored.status } else { '' }
+    $hasTestsText = -not [string]::IsNullOrWhiteSpace($testsText) -and $rowAccepted -and
+        ($rowStatus -cin @('PASS', 'APPROVED_DOWNGRADE'))
     $hasCheckEvidence = $false
     $storedHasApprovedCheck = $false
     if ($stored -and ($stored.PSObject.Properties.Name -contains 'checks')) {
@@ -282,7 +287,7 @@ foreach ($mid in $milestoneIds) {
             $blockers.Add("implementation evidence invalid for ${mid}: $($commitEvidence.reason)") | Out-Null
         }
         if ($stored -and -not $testedEvidence) {
-            $blockers.Add("test evidence invalid: acceptance row needs PASS/passed text without failure terms or all-PASS/APPROVED check records for $mid") | Out-Null
+            $blockers.Add("test evidence invalid: acceptance row needs status PASS/APPROVED_DOWNGRADE (not accepted=false) with tests text, or all-PASS/APPROVED check records, for $mid") | Out-Null
         }
 
         $storedStatus = if ($stored -and $stored.PSObject.Properties.Name -contains 'status') { [string]$stored.status } else { "BLOCKED" }
