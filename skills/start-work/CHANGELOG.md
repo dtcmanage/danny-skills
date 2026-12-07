@@ -1,5 +1,7 @@
 # start-work changelog
 
+- 0.2.0 (2026-12-06): Record new worktrees through the deployed Command Center ledger helper; silently skip absent helpers and preserve success on receipt failures.
+
 - 0.1.6 (2026-11-29): Preserve primary HEAD, branch and dirty files during heavy worktree setup; fetch origin/main or use local main without checkout, with regression coverage.
 
 - 0.1.5 (2026-11-22): Bash single-line script-call blocks.

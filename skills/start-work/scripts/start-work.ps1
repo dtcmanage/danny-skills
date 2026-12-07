@@ -136,6 +136,42 @@ switch ($Tier) {
         if ($wt.ExitCode -ne 0) { Fail "Could not create worktree: $($wt.Output)" }
         $result.worktree_path = $wtPath
 
+        # The deployed helper owns receipt validation and session/worker policy.
+        $ledgerHelper = '/home/danny/command-center-v2/current/tools/ccv2-worktree-ledger.py'
+        if (Test-Path -LiteralPath $ledgerHelper -PathType Leaf) {
+            $ledgerProcess = $null
+            try {
+                $start = [Diagnostics.ProcessStartInfo]::new('python3')
+                $start.UseShellExecute = $false
+                $start.RedirectStandardOutput = $true
+                $start.RedirectStandardError = $true
+                foreach ($arg in @($ledgerHelper, 'record', [IO.Path]::GetFullPath($wtPath))) {
+                    $start.ArgumentList.Add($arg)
+                }
+                if ($branchExists.ExitCode -eq 0) {
+                    $start.ArgumentList.Add('--existing-branch')
+                }
+                else {
+                    foreach ($arg in @('--new-branch', '--base', $worktreeBase)) { $start.ArgumentList.Add($arg) }
+                }
+                $ledgerProcess = [Diagnostics.Process]::Start($start)
+                $stdoutTask = $ledgerProcess.StandardOutput.ReadToEndAsync()
+                $stderrTask = $ledgerProcess.StandardError.ReadToEndAsync()
+                $ledgerProcess.WaitForExit()
+                $null = $stdoutTask.GetAwaiter().GetResult()
+                $ledgerError = $stderrTask.GetAwaiter().GetResult()
+                if ($ledgerProcess.ExitCode -ne 0) {
+                    [Console]::Error.WriteLine('worktree ledger receipt not written: ' + (($ledgerError -replace '\s+', ' ').Trim()))
+                }
+            }
+            catch {
+                [Console]::Error.WriteLine('worktree ledger receipt not written: ' + (($_.Exception.Message -replace '\s+', ' ').Trim()))
+            }
+            finally {
+                if ($null -ne $ledgerProcess) { $ledgerProcess.Dispose() }
+            }
+        }
+
         # Best-effort: copy gitignored per-worktree local env files the new tree needs
         # to run (Vite dev, supabase functions serve). A worktree starts without them
         # because *.local is gitignored, so the freshly created tree can't run until they
