@@ -80,6 +80,12 @@ try {
     Assert-True ($usage.used_percent -eq 94.9 -and $usage.source_file -eq $file -and $usage.observed_at_utc -eq '2026-09-28T10:00:00.0000000+00:00' -and -not (Get-RouterVendorBlocked -Vendor codex)) '94.9 percent parses and remains available'
     [IO.File]::AppendAllText($file,$lines[1] + "`n")
     Assert-True ((Get-RouterCodexUsage).used_percent -eq 95 -and (Get-RouterVendorBlocked -Vendor codex)) '95 percent blocks Codex'
+    Assert-True ((Get-RouterGuardPercent -Vendor codex -Category mechanical) -eq 99 -and (Get-RouterGuardPercent -Vendor codex -Category code-review) -eq 98 -and (Get-RouterGuardPercent -Vendor codex -Category routine-coding) -eq 95 -and (Get-RouterGuardPercent -Vendor codex) -eq 95) 'Codex guard is 99 mechanical, 98 code-review, 95 otherwise'
+    Assert-True ((Get-RouterGuardPercent -Vendor claude -Category mechanical) -eq 95) 'Claude guard stays 95 for every category'
+    Assert-True (-not (Get-RouterVendorBlocked -Vendor codex -Category mechanical) -and -not (Get-RouterVendorBlocked -Vendor codex -Category code-review) -and (Get-RouterVendorBlocked -Vendor codex -Category complex-coding)) '95 percent leaves Codex open for mechanical and code-review only'
+    $env:DT_ROUTER_GUARD_OVERRIDE = 'codex'
+    try { Assert-True ((Get-RouterGuardPercent -Vendor codex -Category mechanical) -eq 100 -and -not (Get-RouterVendorBlocked -Vendor codex -Category complex-coding)) 'override still raises every Codex category to 100' }
+    finally { Remove-Item Env:DT_ROUTER_GUARD_OVERRIDE -ErrorAction SilentlyContinue }
     $stream = [IO.FileStream]::new($file,[IO.FileMode]::Open,[IO.FileAccess]::Write,[IO.FileShare]::ReadWrite)
     try { Assert-True ((Get-RouterCodexUsage).used_percent -eq 95) 'live writer does not prevent shared read' }
     finally { $stream.Dispose() }

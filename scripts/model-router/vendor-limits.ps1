@@ -23,13 +23,19 @@ function Format-RouterUsageMessage {
     return "${Vendor}: $text"
 }
 
-# The weekly-usage guard blocks a vendor at 95%. DT_ROUTER_GUARD_OVERRIDE (comma-separated vendor
-# names) raises that vendor's guard to 100% for the current process only, on Danny's explicit
-# instruction; recorded refusal blocks still apply.
+# The weekly-usage guard blocks a vendor at 95%. Codex runs further for cheap categories so
+# Claude quota is not spent on their fallback: mechanical (incl. extraction) to 99%, code-review
+# to 98% (Danny, 2026-12-08). DT_ROUTER_GUARD_OVERRIDE (comma-separated vendor names) raises that
+# vendor's guard to 100% for the current process only, on Danny's explicit instruction; recorded
+# refusal blocks still apply.
 function Get-RouterGuardPercent {
-    param([Parameter(Mandatory)][string]$Vendor)
+    param([Parameter(Mandatory)][string]$Vendor, [string]$Category)
     $override = @(([string]$env:DT_ROUTER_GUARD_OVERRIDE).Split(',') | ForEach-Object { $_.Trim().ToLowerInvariant() })
     if ($override -contains $Vendor.ToLowerInvariant()) { return 100 }
+    if ($Vendor -ieq 'codex') {
+        if ($Category -ieq 'mechanical') { return 99 }
+        if ($Category -ieq 'code-review') { return 98 }
+    }
     return 95
 }
 if (-not (Get-Variable RouterClaudeCredentialProvider -Scope Script -ErrorAction SilentlyContinue)) {
@@ -541,7 +547,7 @@ function Get-RouterResumeAfter {
 $script:RouterOutageStatuses = @('partial_outage', 'major_outage', 'under_maintenance')
 
 function Get-RouterVendorBlocked {
-    param([Parameter(Mandatory)][ValidateSet('codex','claude')][string]$Vendor, [hashtable]$UsageReadings)
+    param([Parameter(Mandatory)][ValidateSet('codex','claude')][string]$Vendor, [hashtable]$UsageReadings, [string]$Category)
     $now = [datetimeoffset](& $script:RouterDiagnosisClock)
     $path = Join-Path (Get-RouterStateDir) 'vendor-blocks.json'
     foreach ($entry in @(Read-RouterJsonArray -Path $path)) {
@@ -549,7 +555,7 @@ function Get-RouterVendorBlocked {
         if ($entry.PSObject.Properties['vendor'] -and $entry.PSObject.Properties['reset_at_utc'] -and
             $entry.vendor -eq $Vendor -and [datetimeoffset]$entry.reset_at_utc -gt $now) { return $true }
     }
-    if ($Vendor -eq 'codex') { $usage = Get-RouterCodexUsage; return ($null -ne $usage -and $usage.used_percent -ge (Get-RouterGuardPercent -Vendor codex)) }
+    if ($Vendor -eq 'codex') { $usage = Get-RouterCodexUsage; return ($null -ne $usage -and $usage.used_percent -ge (Get-RouterGuardPercent -Vendor codex -Category $Category)) }
     $usage = Get-RouterClaudeUsage
     if ($null -ne $UsageReadings) { $UsageReadings['claude'] = $usage }
     return ($null -ne $usage -and $usage.used_percent -ge (Get-RouterGuardPercent -Vendor claude))

@@ -1,5 +1,9 @@
 # dt-build — CHANGELOG
 
+## 2.74.3
+
+- Router: Codex weekly guard is now per category (mechanical/extraction 99%, code-review 98%, all else 95%) so cheap work stays off Claude when Codex is near its limit.
+
 ## 2.74.2
 
 - Classify close-out ledger milestones from the acceptance row's status and accepted fields instead of keyword-matching the tests notes, so accepted rows that disclose earlier failed rounds no longer render BLOCKED.

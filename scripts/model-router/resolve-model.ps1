@@ -135,10 +135,10 @@ function Resolve-RouterRosterPick {
     $baselineBlocked = $false
     $baselineBackupBlocked = $false
     if ($chosen -and (Get-Command Get-RouterVendorBlocked -ErrorAction SilentlyContinue)) {
-        $baselineBlocked = Get-RouterVendorBlocked -Vendor $chosen.vendor -UsageReadings $resolvedReadings
+        $baselineBlocked = Get-RouterVendorBlocked -Vendor $chosen.vendor -Category $Category -UsageReadings $resolvedReadings
         $evaluatedBlocks[$chosen.vendor] = $baselineBlocked
         if ($baselineBlocked -and -not $Lane -and $other) {
-            $baselineBackupBlocked = Get-RouterVendorBlocked -Vendor $other.vendor -UsageReadings $resolvedReadings
+            $baselineBackupBlocked = Get-RouterVendorBlocked -Vendor $other.vendor -Category $Category -UsageReadings $resolvedReadings
             $evaluatedBlocks[$other.vendor] = $baselineBackupBlocked
         }
     }
@@ -189,13 +189,13 @@ function Resolve-RouterRosterPick {
         }
         # A newly selected vendor gets the ordinary bounded block evaluation.
         if (-not $evaluatedBlocks.ContainsKey($chosen.vendor)) {
-            $evaluatedBlocks[$chosen.vendor] = Get-RouterVendorBlocked -Vendor $chosen.vendor
+            $evaluatedBlocks[$chosen.vendor] = Get-RouterVendorBlocked -Vendor $chosen.vendor -Category $Category
         }
         $selectedBlocked = $evaluatedBlocks[$chosen.vendor]
         $otherBlocked = $false
         if ($selectedBlocked -and $other) {
             if (-not $evaluatedBlocks.ContainsKey($other.vendor)) {
-                $evaluatedBlocks[$other.vendor] = Get-RouterVendorBlocked -Vendor $other.vendor
+                $evaluatedBlocks[$other.vendor] = Get-RouterVendorBlocked -Vendor $other.vendor -Category $Category
             }
             $otherBlocked = $evaluatedBlocks[$other.vendor]
         }
@@ -240,7 +240,7 @@ function Resolve-RouterRosterPick {
             $alerts.Add("roster-model-unselectable:$unselectable")
             $fallbackBlocked = $false
             if (-not $Lane -and $other -and $other.vendor -ne 'codex') {
-                $fallbackBlocked = (Get-Command Get-RouterVendorBlocked -ErrorAction SilentlyContinue) -and (Get-RouterVendorBlocked -Vendor $other.vendor)
+                $fallbackBlocked = (Get-Command Get-RouterVendorBlocked -ErrorAction SilentlyContinue) -and (Get-RouterVendorBlocked -Vendor $other.vendor -Category $Category)
             }
             if (-not $Lane -and $other -and $other.vendor -ne 'codex' -and -not $fallbackBlocked) {
                 $chosen = $other; $reason = $(if ($reason -like 'Backup used:*drifting.') { "$reason Backup $unselectable unselectable; first choice used." } else { $(if ($tieReason) { "Selected $($chosen.model): $unselectable unselectable." } else { "Backup used: $unselectable unselectable." }) })
