@@ -26,7 +26,7 @@
   ],
   "metadata": {
     "changelog": [
-      "1.4.40 model router: per-category Codex guard (mechanical 99%, code-review 98%, else 95%); dt-build 2.74.3, dt-review 1.19.15, dt-image-gen 0.4.15, dt-writing-draft 0.3.17, dt-writing-edit 0.4.17",
+      "1.4.40 model router + version policy: per-category Codex guard (mechanical 99%, code-review 98%, else 95%); dt-build 2.74.3, dt-review 1.19.15, dt-image-gen 0.4.15, dt-writing-draft 0.3.17, dt-writing-edit 0.4.17",
       "1.4.39 dt-build 2.74.2: close-out ledger reads acceptance status/accepted, not note keywords.",
       "1.4.38 dt-build 2.74.1: archive queued approvals applied via continuation_requested so they no longer pin the authority bootstrap budget.",
       "1.4.37 start-work 0.2.0: record worktree creation through the deployed Command Center ledger helper with best-effort failure handling and regression coverage.",
