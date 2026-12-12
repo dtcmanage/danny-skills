@@ -10,7 +10,7 @@ function Assert-True([bool]$Condition, [string]$Message) {
 }
 $scriptDir = Split-Path -Parent $PSScriptRoot
 $jobScript = Join-Path $scriptDir 'dt-job.ps1'
-$tempRoot = Join-Path (Join-Path $scriptDir '../../../.dt-build') ('dt-stalls-' + [guid]::NewGuid().ToString('N'))
+$tempRoot = Join-Path ([IO.Path]::GetTempPath()) ('dt-stalls-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory $tempRoot | Out-Null
 $env:DT_BUILD_STATE_DIR = Join-Path $tempRoot 'registry'
 $env:DT_MODEL_ROUTER_STATE = Join-Path $tempRoot 'router'
@@ -58,6 +58,32 @@ function Test-AlertDelivered([string]$Rf, [string]$Key) {
     return @((Get-DtJobNotifications $Rf) | Where-Object { $_.key -ceq $Key -and (Test-DtJobNotificationDelivered $_) }).Count -gt 0
 }
 try {
+    # Fractional real heartbeat intervals must cover a full window without
+    # rounding each interval to seconds. Exercise both sides of the half second,
+    # production and accelerated windows, a non-round origin and irregular polls.
+    $jitterOrigin = [DateTime]::Parse('2026-12-12T20:33:52.2496925Z').ToUniversalTime()
+    foreach ($window in @(2, 300)) {
+        foreach ($cadence in @(1.17, 30.17, 30.49, 30.51, 30.9)) {
+            if ($window -eq 2 -and $cadence -gt 2) { continue }
+            if ($window -eq 300 -and $cadence -lt 2) { continue }
+            foreach ($signal in @('cpu', 'files', 'output', 'idle', 'burst')) {
+                $p = New-DtJobProgress $jitterOrigin -WindowSec $window
+                $at = $jitterOrigin
+                for ($i=0; $i -lt 100; $i++) {
+                    $lines = if ($signal -eq 'output') { @("test_$i passed") } else { @() }
+                    $last = Update-DtJobProgress $p $at ($signal -eq 'cpu' -or ($signal -eq 'burst' -and $i -eq 1)) ($signal -eq 'files') $lines
+                    $at = $at.AddSeconds($cadence + @(0.0,0.013,0.071)[$i % 3])
+                }
+                $active = $signal -in @('cpu','files','output')
+                Assert-True (($active -and ($at-$last).TotalSeconds -lt 2*$cadence) -or (-not $active -and $last -eq $jitterOrigin)) "jitter $cadence/$window $signal confirms sustained progress only"
+            }
+        }
+    }
+    $p = New-DtJobProgress $jitterOrigin
+    $null = Update-DtJobProgress $p $jitterOrigin $true $false @()
+    $last = Update-DtJobProgress $p $jitterOrigin.AddMinutes(30) $true $false @()
+    Assert-True ($last -eq $jitterOrigin) 'a long observer gap cannot manufacture full-window CPU coverage'
+
     # Advance the production sampler's clock through two hours, without sleeping.
     # The same confirmed clock is then consumed by the real watcher/director path.
     $origin = [DateTime]::UtcNow.AddMinutes(-120)

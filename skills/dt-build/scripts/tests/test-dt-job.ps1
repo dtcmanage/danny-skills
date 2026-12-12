@@ -1315,6 +1315,8 @@ exit 0
     Assert-True ($LASTEXITCODE -eq 0) 'blocking approval process fixtures pass'
     & pwsh -NoProfile -File (Join-Path $PSScriptRoot 'test-heartbeat-paths.ps1')
     Assert-True ($LASTEXITCODE -eq 0) 'owned worktree/log progress and toolbox runner regressions'
+    & pwsh -NoProfile -File (Join-Path $PSScriptRoot 'test-active-progress.ps1')
+    Assert-True ($LASTEXITCODE -eq 0) 'wrapped and detached active jobs, legacy shapes and genuine idle jobs'
     & pwsh -NoProfile -File (Join-Path $PSScriptRoot 'test-runtime-fixes.ps1')
     Assert-True ($LASTEXITCODE -eq 0) 'runtime lifecycle, worktree, heartbeat and rebase fixes'
     # Separate process keeps regression doubles out of the integration fixtures.

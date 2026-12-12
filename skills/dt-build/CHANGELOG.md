@@ -1,5 +1,9 @@
 # dt-build — CHANGELOG
 
+## 2.74.4
+
+- Correct fractional heartbeat window accounting; track owned detached Linux worker CPU and job-private routed output without masking idle work.
+
 ## 2.74.3
 
 - Router: Codex weekly guard is now per category (mechanical/extraction 99%, code-review 98%, all else 95%) so cheap work stays off Claude when Codex is near its limit.

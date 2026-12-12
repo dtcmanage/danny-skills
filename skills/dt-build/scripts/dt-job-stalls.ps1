@@ -104,14 +104,19 @@ function Update-DtJobProgress {
     # Require activity in at least 80% of a full five-minute window. Cap gaps at
     # two normal heartbeats so a paused runner cannot manufacture sustained work.
     # Keep the preceding sample and clip its interval at the window boundary.
-    $covered=0.0; $working=0.0
+    # Use integer ticks throughout. Math.Min(60, <double>) binds the integer
+    # overload in PowerShell and rounds each interval separately. Real 30.17s
+    # heartbeats then cover only 298 of 300 seconds, forever; exact-clock tests
+    # concealed this. Ticks also avoid a floating-point equality at the boundary.
+    $covered=0L; $working=0L
+    $windowTicks = [long]($Progress.window_sec * [TimeSpan]::TicksPerSecond)
     for ($i=1; $i -lt $samples.Count; $i++) {
         $from = @($samples[$i-1].time, $Now.AddSeconds(-$Progress.window_sec)) | Sort-Object | Select-Object -Last 1
-        $seconds = [Math]::Max(0, [Math]::Min(60, ($samples[$i].time - $from).TotalSeconds))
-        $covered += $seconds
-        if ($samples[$i].active) { $working += $seconds }
+        $ticks = [Math]::Max(0L, [Math]::Min(60L * [TimeSpan]::TicksPerSecond, ($samples[$i].time - $from).Ticks))
+        $covered += $ticks
+        if ($samples[$i].active) { $working += $ticks }
     }
-    if ($active -and $covered -ge $Progress.window_sec -and $working -ge 0.8 * $covered) { $Progress.last_activity=$Now }
+    if ($active -and $covered -ge $windowTicks -and $working -ge 0.8 * $covered) { $Progress.last_activity=$Now }
     return $Progress.last_activity
 }
 

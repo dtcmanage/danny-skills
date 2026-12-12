@@ -85,7 +85,11 @@ function Register-DispatchSignalGuard {
 function Set-DispatchWorkerFileStdio {
     param([Diagnostics.ProcessStartInfo]$StartInfo)
     if (-not $IsLinux) { return $null }
-    $folder = Join-Path ([IO.Path]::GetTempPath()) ('dispatch-io-' + [guid]::NewGuid().ToString('N'))
+    # Under dt-job keep live streams in its private evidence directory. The
+    # runner can observe real output without reading other sessions' temp files
+    # or requiring the worker to declare worktree writes.
+    $ioRoot = if ($env:DT_JOB_DIR) { Join-Path $env:DT_JOB_DIR 'worker-io' } else { [IO.Path]::GetTempPath() }
+    $folder = Join-Path $ioRoot ('dispatch-io-' + [guid]::NewGuid().ToString('N'))
     [void][IO.Directory]::CreateDirectory($folder, [IO.UnixFileMode]448)
     $io = [pscustomobject]@{ folder=$folder; prompt=(Join-Path $folder 'stdin'); stdout=(Join-Path $folder 'stdout'); stderr=(Join-Path $folder 'stderr') }
     $program = $StartInfo.FileName

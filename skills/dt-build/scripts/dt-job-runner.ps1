@@ -89,7 +89,7 @@ function Get-DtJobCommandScript {
 
 function Get-DtJobTreeCpuSeconds {
     # CPU seconds used so far by the job process and every process under it.
-    param([Parameter(Mandatory)][int]$RootPid)
+    param([Parameter(Mandatory)][int]$RootPid, [hashtable]$Tracking = @{})
     if ($IsWindows) {
         $all = @(Get-CimInstance -ClassName Win32_Process -Property ProcessId, ParentProcessId, KernelModeTime, UserModeTime -ErrorAction Stop)
         $children = @{}
@@ -111,34 +111,51 @@ function Get-DtJobTreeCpuSeconds {
             $script:DtJobClockTicks = [double](& getconf CLK_TCK)
         }
         $ticks = $script:DtJobClockTicks
-        $rows = @{}
-        foreach ($dir in [IO.Directory]::EnumerateDirectories('/proc')) {
-            if ([IO.Path]::GetFileName($dir) -notmatch '^\d+$') { continue }
-            try {
-                $stat = [IO.File]::ReadAllText((Join-Path $dir 'stat'))
-                # comm may contain spaces and parentheses; fields follow its LAST closing parenthesis.
-                $fields = $stat.Substring($stat.LastIndexOf(')') + 2) -split '\s+'
-                $rows[[int][IO.Path]::GetFileName($dir)] = @{
-                    parent = [int]$fields[1]
-                    seconds = ([double]$fields[11] + [double]$fields[12] + [double]$fields[13] + [double]$fields[14]) / $ticks
-                }
-            } catch { } # Processes can exit during the snapshot.
+        # Walk only this job's children (including children launched by another
+        # thread). Keep observed identities across setsid/reparenting; never find
+        # ownership by matching command lines or by PID liveness alone.
+        if (-not $Tracking.ContainsKey('members')) {
+            $Tracking.members = @{}
+            $Tracking.members[$RootPid] = @{ start=$null }
         }
-        $children = @{}
-        foreach ($id in $rows.Keys) {
-            $parent = $rows[$id].parent
-            if (-not $children.ContainsKey($parent)) { $children[$parent] = [Collections.Generic.List[int]]::new() }
-            $children[$parent].Add($id)
-        }
-        $queue = [Collections.Generic.Queue[int]]::new(); $queue.Enqueue($RootPid)
-        $seen = [Collections.Generic.HashSet[int]]::new(); $total = 0.0
+        $Tracking.total = 0.0
+        $queue = [Collections.Generic.Queue[int]]::new()
+        foreach ($id in @($Tracking.members.Keys)) { $queue.Enqueue($id) }
+        $parents = @{}
+        $seen = [Collections.Generic.HashSet[int]]::new()
         while ($queue.Count) {
             $id = $queue.Dequeue()
             if (-not $seen.Add($id)) { continue }
-            if ($rows.ContainsKey($id)) { $total += $rows[$id].seconds }
-            if ($children.ContainsKey($id)) { foreach ($child in $children[$id]) { $queue.Enqueue($child) } }
+            try {
+                $stat = [IO.File]::ReadAllText("/proc/$id/stat")
+                # comm may contain spaces and parentheses; fields follow its LAST closing parenthesis.
+                $fields = $stat.Substring($stat.LastIndexOf(')') + 2) -split '\s+'
+                if ($Tracking.members.ContainsKey($id)) {
+                    $member = $Tracking.members[$id]
+                    if ($null -ne $member.start -and $member.start -cne $fields[19]) {
+                        $Tracking.members.Remove($id); continue # PID reused; do not walk its children.
+                    }
+                } else {
+                    if (-not $parents.ContainsKey($id) -or [int]$fields[1] -ne $parents[$id]) { continue }
+                    $member = @{ start=$null }; $Tracking.members[$id]=$member
+                }
+                $member.start = $fields[19]
+                # Preserve the existing Linux counter: personal CPU plus waited
+                # children, including short tasks which finish between samples.
+                # Exited identities disappear from this sum before their waited
+                # CPU enters a parent's counter, so it is never credited twice.
+                $Tracking.total += ([double]$fields[11] + [double]$fields[12] + [double]$fields[13] + [double]$fields[14]) / $ticks
+                foreach ($task in [IO.Directory]::EnumerateDirectories("/proc/$id/task")) {
+                    # A thread can exit while the process remains alive. Losing
+                    # that thread's children file must not drop process ownership.
+                    $childIds = try { [IO.File]::ReadAllText("$task/children").Trim() -split '\s+' } catch { @() }
+                    foreach ($child in $childIds) {
+                        if ($child) { $parents[[int]$child]=$id; $queue.Enqueue([int]$child) }
+                    }
+                }
+            } catch { $Tracking.members.Remove($id) } # Processes can exit during sampling.
         }
-        return $total
+        return $Tracking.total
     }
     return (Get-Process -Id $RootPid -ErrorAction Stop).TotalProcessorTime.TotalSeconds
 }
@@ -203,6 +220,7 @@ function Wait-DtJobProcess {
     $windowSec = [Math]::Min(300, [Math]::Max(1, (Get-DtJobSettingSec -Name 'DT_JOB_STALL_SEC' -Default $script:DtJobStallSec) / 4))
     $progress = New-DtJobProgress -Now $started -WindowSec $windowSec
     $lastCpu = $null; $fileChanges = 0; $newFiles = 0
+    $cpuTracking = @{}
     $logStamp = ''
     $lastSample = $started
     $nextBeat = $started
@@ -232,10 +250,18 @@ function Wait-DtJobProcess {
             if ($now -ge $nextBeat) {
                 $newLogStamp = (@(Get-ChildItem -LiteralPath (Join-Path $jobDir 'logs') -File -Recurse -ErrorAction SilentlyContinue | Sort-Object FullName | ForEach-Object { "$($_.FullName)|$($_.Length)|$($_.LastWriteTimeUtc.Ticks)" }) -join "`n")
                 if ($newLogStamp -cne $logStamp) { $newFiles++; $logStamp = $newLogStamp }
-                $cpu = try { Get-DtJobTreeCpuSeconds -RootPid $Process.Id } catch { $null }
+                $cpu = try { Get-DtJobTreeCpuSeconds -RootPid $Process.Id -Tracking $cpuTracking } catch { $null }
                 $bytes = [long]0; foreach ($s in $Outputs) { try { $bytes += $s.Position } catch { } }
                 $cpuActive = Test-DtJobCpuActivity -Cpu $cpu -LastCpu $lastCpu -ElapsedSec ($now - $lastSample).TotalSeconds
-                $lines = @(Read-DtJobProgressOutput -Progress $progress -Paths @($Outputs | ForEach-Object { $_.Name }))
+                # Linux router wrappers buffer their pipes in private regular
+                # files. Only enumerate this job's explicit worker-io contract,
+                # never global temp/session folders or arbitrary output paths.
+                $streamPaths = @($Outputs | ForEach-Object { $_.Name })
+                foreach ($io in @(Get-ChildItem -LiteralPath (Join-Path $jobDir 'worker-io') -Directory -Filter 'dispatch-io-*' -ErrorAction SilentlyContinue |
+                    Where-Object { $_.Name -cmatch '^dispatch-io-[0-9a-f]{32}$' -and -not ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) })) {
+                    $streamPaths += @((Join-Path $io.FullName 'stdout'), (Join-Path $io.FullName 'stderr'))
+                }
+                $lines = @(Read-DtJobProgressOutput -Progress $progress -Paths $streamPaths)
                 $lastActivity = Update-DtJobProgress -Progress $progress -Now $now -CpuActive $cpuActive -FileActive ($newFiles -gt 0) -Lines $lines
                 $fileChanges += $newFiles; $newFiles = 0
                 if ($null -ne $cpu) { $lastCpu = $cpu }
