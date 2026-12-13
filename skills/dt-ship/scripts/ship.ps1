@@ -23,7 +23,8 @@
 # Fail closed: the first failing step stops the chain; the JSON reports
 # failed_step. JSON summary: status (shipped | merged_only | not_shipped |
 # failed), failed_step, branch, resolved_branch, merged, pushed, deployed,
-# config_source, hash_match, local_head, prod_commit, probe_attempts, probe_log, smoke [{route, pass}],
+# config_source, hash_match, gated_head (pre-deploy), local_head (post-deploy),
+# gated_head_is_ancestor, ancestry_exit_code, prod_commit, probe_attempts, probe_log, smoke [{route, pass}],
 # purged [], skipped [], rerere_enabled, timings {step: seconds}, step_logs, error_message,
 # known_issues [] (from -KnownIssuesPath: non-critical findings shipped as known
 # issues under the release-time triage rule; informational, never a blocker).
@@ -78,6 +79,9 @@ $state = [ordered]@{
     deployed = $false
     hash_match = $null
     local_head = $null
+    gated_head = $null
+    gated_head_is_ancestor = $null
+    ancestry_exit_code = $null
     prod_commit = $null
     probe_attempts = $null
     probe_log = @()
@@ -600,7 +604,12 @@ if (Get-Prop $mergeParsed 'branch_deleted' $false) {
 }
 }
 
-$state.local_head = (Invoke-Git -GitArgs @('-C', $primary, 'rev-parse', 'main')).Output.Trim()
+$gatedHead = Invoke-Git -GitArgs @('-C', $primary, 'rev-parse', '--verify', 'refs/heads/main^{commit}')
+if ($gatedHead.ExitCode -ne 0) {
+    Fail-Step 'resolve-main' "Could not resolve pre-deploy main commit: $($gatedHead.Output)"
+}
+$state.gated_head = $gatedHead.Output.Trim()
+$state.local_head = $state.gated_head
 
 # --- Step: purge (sweep: nothing of the merged feature may remain) -----------
 
@@ -687,6 +696,22 @@ if ($SkipDeploy) {
 }
 
 # --- Step: verify-hash ---------------------------------------------------------
+
+# Deploy commands may append release preparation commits (for example a native
+# version bump). Apply the same ancestry rule to every deploy, including proof-only
+# recovery: command names are not a reliable indication of whether main can advance.
+# Keep the pre-deploy commit immutable and compare production to this fresh snapshot.
+$postDeployHead = Invoke-Git -GitArgs @('-C', $primary, 'rev-parse', '--verify', 'refs/heads/main^{commit}')
+if ($postDeployHead.ExitCode -ne 0) {
+    Fail-Step 'verify-ancestry' "NOT SHIPPED: could not resolve post-deploy main; gated commit '$($state.gated_head)'. Git: $($postDeployHead.Output)" 'not_shipped'
+}
+$state.local_head = $postDeployHead.Output.Trim()
+$ancestry = Invoke-Git -GitArgs @('-C', $primary, 'merge-base', '--is-ancestor', $state.gated_head, $state.local_head)
+$state.ancestry_exit_code = $ancestry.ExitCode
+$state.gated_head_is_ancestor = $ancestry.ExitCode -eq 0
+if (-not $state.gated_head_is_ancestor) {
+    Fail-Step 'verify-ancestry' "NOT SHIPPED: gated commit '$($state.gated_head)' is not a proven ancestor of post-deploy main '$($state.local_head)' (git exit $($ancestry.ExitCode)). Git: $($ancestry.Output)" 'not_shipped'
+}
 
 $probe = Get-Prop $config 'prodCommitProbe'
 $probeUrl = Expand-HostToken (Get-Prop $probe 'url') $hostValue

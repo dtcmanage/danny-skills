@@ -1,5 +1,7 @@
 # dt-ship changelog
 
+- 0.6.2 (2026-12-12): Preserve the gated SHA, prove its ancestry in post-deploy main, and verify production against that refreshed commit for release trains and ordinary deploys.
+
 - 0.6.1 (2026-12-05): Accept exact desktop and phone anonymous-lock smoke targets while preserving strict final URL and security checks.
 
 - 0.6.0 (2026-12-03): Add explicit per-URL anonymous locked-page smoke policies with strict evidence validation and stock-driver forwarding.

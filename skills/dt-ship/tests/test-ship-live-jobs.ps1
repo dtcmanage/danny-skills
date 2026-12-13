@@ -75,5 +75,9 @@ finally {
     Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue
 }
 
+# This is the existing run-gate catalog entry for dt-ship. Keep proof regressions
+# registered here so skill-scoped gates exercise them without shared gate changes.
+& pwsh -NoProfile -File (Join-Path $PSScriptRoot 'test-ship-train-proof.ps1')
+if ($LASTEXITCODE -ne 0) { $failures++ }
 if ($failures) { Write-Output "$failures failure(s)"; exit 1 }
 Write-Output 'All dt-ship live-job tests passed.'

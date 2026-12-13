@@ -2,7 +2,7 @@
 name: dt-ship
 description: "One-command close-out for a finished feature: run the build/tests gate, rebase + ff-only merge to main via the shared merge machinery, push, deploy per the repo's .ship.json, PROVE the deploy is live (deployed commit hash must equal local main HEAD, plus browser-smoke on the configured routes), then purge the merged worktree and branch. Trigger on /dt-ship, 'ship it', 'push live', or 'ship and clean tree'. Do NOT use to create branches or worktrees (that is start-work), for design review (dt-review), or for build execution (dt-build)."
 metadata:
-  version: 0.6.1
+  version: 0.6.2
   changelog: See CHANGELOG.md.
 ---
 
@@ -45,9 +45,10 @@ Optionally a branch or worktree name ("ship it" alone auto-detects: the current 
    - sweeps for leftovers: any surviving worktree or branch for the merged feature is removed, but only when fully merged and clean,
    - pushes `main` to origin (pushing `main` IS the ship),
    - deploys via `deployCommand`, substituting `{HOST}` from `hostResolveCommand` output so a moved VM IP can never go stale in config,
-   - probes `prodCommitProbe` (url or command) for the deployed commit hash and compares it to the local `main` HEAD (a URL probe counts only when the body is JSON with a `commit` field — an HTML shell or any other body is "not propagated yet" and is retried with a fresh cache-buster for ~3 min; `probe_attempts` and a per-attempt `probe_log` land in the JSON),
+   - preserves the merged, pre-deploy `main` commit as `gated_head`; after successful deploy (or `-SkipDeploy`), resolves current `main` into `local_head` and proves `gated_head` is its ancestor using `git merge-base --is-ancestor`. Apply this to every deploy, without detecting command names. Release trains may append native-version preparation commits; missing main, unrelated history or a git ancestry error fails at `verify-ancestry` with `status: not_shipped`, before any production probe,
+   - probes `prodCommitProbe` (url or command) for the deployed commit hash and compares it to the post-deploy `local_head`. A stale pre-train SHA fails even though it passed the gate. Unchanged main retains the ordinary proof behavior, including abbreviated probe hashes (a URL probe counts only when the body is JSON with a `commit` field — an HTML shell or any other body is "not propagated yet" and is retried with a fresh cache-buster for ~3 min; `probe_attempts` and a per-attempt `probe_log` land in the JSON),
    - runs the browser-smoke harness (`00_Resources\tools\browser-smoke\smoke.mjs`) against every `smokeRoutes` URL,
-   - emits one JSON summary: `status`, `failed_step`, `config_source`, `merged`, `pushed`, `deployed`, `hash_match`, `local_head`, `prod_commit`, `probe_attempts`, `probe_log [{attempt, status, content_type, outcome, commit, match}]`, `smoke [{route, pass}]`, `purged`, `skipped`, `rerere_enabled`.
+   - emits one JSON summary: `status`, `failed_step`, `config_source`, `merged`, `pushed`, `deployed`, `hash_match`, `gated_head`, `local_head`, `gated_head_is_ancestor`, `ancestry_exit_code`, `prod_commit`, `probe_attempts`, `probe_log [{attempt, status, content_type, outcome, commit, match}]`, `smoke [{route, pass}]`, `purged`, `skipped`, `rerere_enabled`.
 
    When the ship follows a dt-build run, pass `-KnownIssuesPath "<run-folder>/deferred-findings.md"` so the summary's `known_issues` lists the findings shipped as known issues (a named file that is missing fails at `preflight-known-issues` before any mutation).
 
@@ -57,7 +58,7 @@ Optionally a branch or worktree name ("ship it" alone auto-detects: the current 
 
 4. **Interpret the result honestly.**
    - `status: shipped` — hash matched and every smoke route passed. Only now may you say it is shipped.
-   - `status: not_shipped` — the hash mismatched or a smoke route failed. Report LOUDLY: "NOT SHIPPED" leads the response, with the mismatched hashes or failing routes and screenshots from the smoke harness. Then drive to a fix — do not stop at the diagnosis.
+   - `status: not_shipped` — ancestry was not proven, the hash mismatched or a smoke route failed. Report LOUDLY: "NOT SHIPPED" leads the response, with the gated/post-deploy hashes and ancestry exit code, mismatched live hash or failing routes and screenshots from the smoke harness. Then drive to a fix — do not stop at the diagnosis.
    - `status: merged_only` — merged and pushed, deploy/verify skipped (no config). In on-main mode the same outcome is `status: pushed_only`.
    - `status: failed` — report `failed_step` and `error_message`; nothing after that step ran.
 
@@ -73,7 +74,7 @@ Optionally a branch or worktree name ("ship it" alone auto-detects: the current 
 - Never force-push, never `--no-ff`, never rewrite history. The script only ever fast-forward pushes `main`.
 - Never skip the gate. A red or unrun gate means the merge does not happen.
 - Only critical findings block a release (step 4a). A non-critical finding never stops, re-gates or reopens a gated candidate; it ships as a known issue.
-- Never claim shipped without the live proof: `hash_match: true` AND all smoke routes passing. "The deploy command exited 0" is not shipped.
+- Never claim shipped without the live proof: `gated_head_is_ancestor: true`, `hash_match: true` AND all smoke routes passing. "The deploy command exited 0" is not shipped.
 - The "ship it" instruction is the single approval for the whole chain. Do not re-ask before the merge, the push, the deploy, or the purge.
 - This skill never creates branches or worktrees (that is `start-work`) and never does design review (that is `dt-review`).
 - Purge is safe-by-construction: worktrees and branches are removed only after a confirmed ff-only merge and only when the tree is clean. Never remove a worktree another live session may still be in.

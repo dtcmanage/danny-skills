@@ -20,6 +20,28 @@ Lives at the repo root: `<repo>\.ship.json`. Read from the branch being shipped 
 
 All strings use plain ASCII quotes. `{HOST}` is the only substitution token in deploy/probe/smoke values; `{STEP}`, `{SECONDS}`, and `{LOG}` apply only to `timeoutAlertCommand`.
 
+## Release-train commit proof
+
+No train-specific config or command-name detection is needed. For every configured deploy,
+preserve the merged pre-deploy `main` SHA as `gated_head`. After `deployCommand` exits zero,
+resolve current `refs/heads/main` as `local_head` and require
+`git merge-base --is-ancestor <gated_head> <local_head>` to exit zero before probing production.
+The same refresh and ancestry check runs with `-SkipDeploy` for proof-only recovery.
+Missing/unresolvable main, unrelated history, or a git ancestry error fails closed at
+`verify-ancestry` (`status: not_shipped`); production is never probed on that failure.
+
+The probe must match this post-deploy `local_head`, so a train that appends native-version
+preparation commits can pass while production serving the old gated SHA fails. Unchanged
+main keeps existing URL retry, command single-shot, abbreviated-hash and smoke behavior.
+The summary exposes both SHAs, `gated_head_is_ancestor` and `ancestry_exit_code` (zero means
+proven; one means non-ancestor; other exit codes mean git error; null means not checked).
+Without a config there is no deploy proof and the ancestry fields remain null.
+`gated_head` names the pre-deploy merged candidate even when the gate was explicitly skipped;
+ancestry proves commit inclusion, not independent testing of commits appended by the deploy.
+The deployment owns preparation and validation of those commits. No push or gate is added
+after deployment. The proof uses a fixed snapshot immediately after deploy; it does not lock
+main against concurrent writers during the production probe or smoke checks.
+
 ## Optional per-URL anonymous lock policy
 
 `smokeRoutePolicies` is an optional array. Each entry has exactly two fields:
