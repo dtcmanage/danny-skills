@@ -189,6 +189,12 @@ $RepoRoot = Split-Path -Parent (Split-Path -Parent $SkillRoot)
 . (Join-Path $ScriptDir 'round-effort.ps1')
 # A design review is hard-tier work: keep the deep thinker at its hard effort once tiers are approved.
 $routerPick = Resolve-RouterModel -Category planning -Lane claude -Protected:($Tier -eq 'complex') -Difficulty hard -DifficultyReason 'Adversarial design review: the verdict is acted on without line-by-line checking'
+if ($routerPick.status -eq 'wait') {
+    # WAIT has no model/effort. Preserve its cause and any deadline before touching
+    # selection fields, resolving the vendor CLI, or changing numbered review state.
+    $waitDetails = $routerPick | Select-Object status, reason, resume_after_utc, resume_after_et, resume_after_source
+    throw ('Claude review router wait: ' + ($waitDetails | ConvertTo-Json -Compress))
+}
 $tierDefaultModel = if ($null -ne $routerPick.agent_alias) { $routerPick.agent_alias } else { $routerPick.model }
 $RequestedModel = if ([string]::IsNullOrWhiteSpace($Model)) { $tierDefaultModel } else { $Model }
 if ($RequestedModel -cne $tierDefaultModel -and [string]::IsNullOrWhiteSpace($ModelReason)) {

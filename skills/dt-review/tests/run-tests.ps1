@@ -5,6 +5,10 @@ $ErrorActionPreference = 'Stop'
 foreach ($name in @('DT_JOB_ID','DT_JOB_DIR','DT_BUILD_COORDINATOR_ID')) { Remove-Item -LiteralPath ('Env:' + $name) -ErrorAction SilentlyContinue }
 Set-StrictMode -Version Latest
 
+# Copied invoker fixtures cover WAIT and successful fixed-lane selection without
+# reading live router state or invoking a real model CLI.
+& (Join-Path $PSScriptRoot 'run-router-wait-tests.ps1')
+
 $script:AssertionCount = 0
 
 function Assert-True([bool]$Condition, [string]$Message) {

@@ -1,5 +1,7 @@
 # dt-review changelog
 
+- 1.19.19 (2026-12-13): Preserve Claude router WAIT reason and resume deadlines before model/effort consumption or numbered-state changes; add isolated wait and successful fixed-lane invocation regressions.
+
 - 1.19.18 (2026-12-13): Fix shared Claude shipped-model discovery for adjacent IDs, version its parser cache, and use Haiku 5.5 for the fast Claude backup and mechanical escalation rung (AI-32).
 
 - 1.19.17 (2026-12-13): Model router skips a Claude pick the installed Claude CLI no longer ships (stale claude-haiku-4-5-20251001 broke the Command Center launch classifier).
