@@ -1,5 +1,63 @@
 # dt-job test exclusivity
 
+## Native interactive waiting
+
+An unmanaged native Command Center session with pending work uses:
+
+```powershell
+dt-job park -RunFolder <run> -JobId j-0001,j-0002 -All -Checkpoint <saved.md> -ResumeInstruction "Inspect the results and continue the saved pending build" -Json
+dt-job park -RunFolder <run> -Retry <park-id> -Json
+```
+
+Use the usual `pwsh -NoProfile -File <skill>/scripts/dt-job.ps1` entry in place of
+`dt-job`. Supply 1..32 original IDs, exactly one of `-Any`/`-All` for several jobs
+(one job defaults to All), an existing nonempty checkpoint and a useful resume
+instruction (12 characters minimum, 1200 UTF-8 bytes maximum). The checkpoint path
+is limited to 700 UTF-8 bytes. Save the returned park ID, notifier job ID and
+request ID. End the native turn with work pending; keep the session open. When all
+watched jobs are already terminal, park returns the normal finished wait envelope
+and starts nothing.
+
+Park requires an open active writable Codex/Claude CC session, matching process
+cgroup, and live `GET /version` capability `defer-until-turn-end`. It refuses workers,
+headless/managed coordinators, and uncertain identity. The native `wait` guard uses
+the same predicate; absent capability or uncertain identity leaves foreground wait
+unchanged and silent. `wait -Foreground` always bypasses the guard for scripts/debugging.
+
+The durable `parks/<park-id>.json` saves owner/provider generation, checkpoint hash,
+original jobs, continuation, stable request ID and actual ledger result. Identical
+registrations coalesce. One detached command job renews canonical foreground waits
+with one bounded progress line per renewal in its own `jobs/<id>/logs/park-progress.log`;
+it uses no model inference. Its callback always
+requests defer until turn end through the ordinary host queue. `delivered` means
+the host accepted a receipt into that queue; tests cannot prove native delivery.
+Inspect `park_notification` in job/run `status -Json` and the saved park record.
+
+`failed` permits explicit retry with the same request ID and saved result; it never
+reruns child work. `unknown` (including timeout/reset or a response without a matching
+receipt or transport acknowledgement, an uncertain queued receipt or handoff state,
+or an explicit uncertain status), `delivered`
+and `stopped` refuse retry. HTTP acknowledgement does not prove native execution.
+Closed/replaced/unsafe owners stop
+delivery. A notifier crash/host restart can leave the session parked; reconcile and
+recover manually. There is no watchdog or automatic notification retry.
+
+Refusals: `DT_JOB_PARK_WORKER`, `DT_JOB_PARK_COORDINATOR`, `DT_JOB_PARK_MANAGED`,
+`DT_JOB_PARK_IDENTITY`, `DT_JOB_PARK_HOST`, `DT_JOB_PARK_SESSION`,
+`DT_JOB_PARK_CGROUP`, `DT_JOB_PARK_CAPABILITY`, `DT_JOB_PARK_JOBS`,
+`DT_JOB_PARK_MODE`, `DT_JOB_PARK_CHECKPOINT`, `DT_JOB_PARK_RESUME`,
+`DT_JOB_PARK_RETRY`, `DT_JOB_PARK_OWNER`, `DT_JOB_PARK_NOTIFIER`.
+The guard returns `DT_JOB_PARK_REQUIRED`/`result: park_required` with the park command.
+Fixtures may inject `DT_JOB_PARK_CGROUP_PATH` (default `/proc/self/cgroup`),
+`DT_JOB_PARK_WAIT_SEC` (1..240, capped at half the runner heartbeat interval and
+one quarter of the stall period, minimum one second) and
+`DT_JOB_PARK_POST_TIMEOUT_MS` (100..2000). All HTTP uses cookie-free numeric loopback,
+without proxies or redirects. Attribution headers grant no owner authority.
+The runner counts changes in the notifier's log folder as file progress even for
+read-only jobs. These changes keep a long wait active without CPU or novel stdout;
+repeated lines alone earn no novelty credit. The fixture disables CPU credit and
+checks the actual reported stall state after the threshold, with a silent stalled control.
+
 The examples below are PowerShell blocks: on the Linux session host start `pwsh -NoProfile` first, then paste them.
 
 ## Durable run folders

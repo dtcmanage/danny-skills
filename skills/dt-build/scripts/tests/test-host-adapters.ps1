@@ -51,6 +51,7 @@ try {
         $path = Join-Path $refDir $name
         Assert-True (Test-Path -LiteralPath $path) "$name exists"
         $text = Get-Content -Raw -LiteralPath $path
+        Assert-True ($text.Contains('dt-job park -RunFolder') -and $text.Contains('save the receipt and end the turn; keep the session open') -and $text.Contains('Managed/headless coordinators and subagents retain their existing wait rules')) "$name directs native unmanaged waiters to park with the coordinator exception"
         if ($name -eq 'adapter-claude.md') {
             Assert-True ($text -match 'Subagent/teammate coordinators[^\r\n]*foreground wait[^\r\n]*-TimeoutSec 540[^\r\n]*run_in_background: false[^\r\n]*timeout: 600000') 'Claude adapter names the foreground wait for subagent coordinators'
         }
@@ -91,7 +92,7 @@ try {
         $coordinatorExamples = @($examples | Where-Object { $_.Index -lt $directorParagraph.Index -or $_.Index -ge ($directorParagraph.Index + $directorParagraph.Length) })
         Assert-True ($coordinatorExamples.Count -ge 12) "$name has coordinator command examples to check ($($coordinatorExamples.Count))"
         foreach ($example in $coordinatorExamples) {
-            if (@('approve', 'resume') -contains $example.Groups[2].Value) { continue }
+            if (@('approve', 'resume', 'park') -contains $example.Groups[2].Value) { continue }
             Assert-True ($example.Groups[1].Value.Contains('-CoordinatorId <id>')) "$name dt-job example carries -CoordinatorId <id>: $($example.Groups[1].Value)"
         }
         Assert-True ($text.Contains('`dt-job irreversible -CoordinatorId <id> -Action begin -Operation <op>`')) "$name irreversible command passes -CoordinatorId"

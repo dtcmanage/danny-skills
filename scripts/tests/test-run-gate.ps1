@@ -9,6 +9,7 @@ function Assert-Gate([bool]$Condition, [string]$Message) {
 $all = @(Get-GateSteps)
 foreach ($suite in @(
     @{Name='dt-job';Path='skills/dt-build/scripts/tests/test-dt-job.ps1'},
+    @{Name='dt-job-park';Path='skills/dt-build/scripts/tests/test-dt-job-park.ps1'},
     @{Name='build-regressions';Path='skills/dt-build/scripts/test-dt-build-regressions.ps1'}
 )) {
     $source = [IO.File]::ReadAllText((Join-Path $repo $suite.Path))
@@ -18,7 +19,7 @@ foreach ($suite in @(
 }
 $cheap = @($all | Where-Object Skill -eq '*')
 $build = @(Select-GateSteps -ChangedPaths @('skills/dt-build/scripts/a.ps1'))
-Assert-Gate ($build.Count -eq $cheap.Count + 11) 'dt-build selects its eleven suites and every cheap check'
+Assert-Gate ($build.Count -eq $cheap.Count + 12) 'dt-build selects its twelve suites and every cheap check'
 Assert-Gate (@($build | Where-Object { $_.Skill -notin @('*','dt-build') }).Count -eq 0) 'dt-build excludes unrelated suites'
 foreach ($path in @(
     'skills/dt-build/scripts/build-acceptance-ledger.ps1',

@@ -1,5 +1,9 @@
 # dt-build — CHANGELOG
 
+## 2.76.0
+
+- Add dt-job park: an eligible unmanaged native Command Center session registers a wait, ends its turn, and gets one session-authored completion, stall or failure message through a detached non-model notifier; wait guards eligible callers toward park and fails open; both host adapters direct native unmanaged waiters to park. Successful host transport is recognized while uncertain queued receipts and handoff states stay unknown; silent notifiers stay active through bounded log-folder renewals; the three-shard park suite is registered and validated in the ship gate.
+
 ## 2.75.2
 
 - Fix shared Claude shipped-model discovery for adjacent IDs, version its parser cache, and use Haiku 5.5 for the fast Claude backup and mechanical escalation rung (AI-32).

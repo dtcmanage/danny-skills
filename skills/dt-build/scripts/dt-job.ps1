@@ -4,7 +4,7 @@
 [CmdletBinding(PositionalBinding = $false)]
 param(
     [Parameter(Position = 0)]
-    [ValidateSet('start', 'requeue', 'status', 'wait', 'cancel', 'reconcile', 'stall-ack', 'lease', 'register-run', 'unregister-run', 'pin', 'consume', 'request-continuation', 'await-danny', 'approve', 'delegate', 'hold', 'note', 'resume', 'finish', 'mark-bootstrap', 'irreversible', 'tree-hash', 'can-reuse', 'capabilities')]
+    [ValidateSet('start', 'requeue', 'status', 'wait', 'park', 'cancel', 'reconcile', 'stall-ack', 'lease', 'register-run', 'unregister-run', 'pin', 'consume', 'request-continuation', 'await-danny', 'approve', 'delegate', 'hold', 'note', 'resume', 'finish', 'mark-bootstrap', 'irreversible', 'tree-hash', 'can-reuse', 'capabilities')]
     [string]$Verb,
 
     [string]$RunFolder,
@@ -56,6 +56,14 @@ param(
     [switch]$Any,
 
     [switch]$All,
+
+    [switch]$Foreground,
+
+    [Alias('Checkpoint')][string]$ParkCheckpoint,
+
+    [string]$ResumeInstruction,
+
+    [string]$Retry,
 
     [ValidateSet('acquire', 'renew', 'release', 'begin', 'end')]
     [string]$Action,
@@ -199,6 +207,7 @@ $script:DtJobEvidenceAuthorityPattern = '(?i)\b(?:approv(?:e|es|ed|ing|al|als)|a
 . (Join-Path $PSScriptRoot 'report-contract.ps1')
 . (Join-Path $PSScriptRoot 'model-selection.ps1')
 . (Join-Path $PSScriptRoot 'dt-job-stalls.ps1')
+. (Join-Path $PSScriptRoot 'dt-job-park.ps1')
 
 function Get-DtJobPaths {
     param([Parameter(Mandatory)][string]$RunFolder)
@@ -985,6 +994,8 @@ function New-DtJobEnvelope {
         truncated_evidence = $cutPaths
     }
     if ($null -ne $Cursor) { $envelope.last_event_seq = $Cursor.last_event_seq; $envelope.last_consumed_event_seq = $Cursor.last_consumed_event_seq }
+    $parkNotification = Get-DtJobParkNotification -RunFolder $RunFolder -JobId $Record.job_id
+    if ($parkNotification) { $envelope.park_notification = $parkNotification }
     if ($Record.status -eq 'running') { $envelope.activity = Limit-DtJobLine (Get-DtJobActivity -RunFolder $RunFolder -Record $Record).line ([ref]$cut) }
     if ($excerptCut) { $cutPaths.Add($stdout) }
     if ($stderrCut) { $cutPaths.Add($stderr) }
@@ -1027,6 +1038,8 @@ function New-DtJobRunEnvelope {
             $entry.activity = Limit-DtJobLine $activity.line ([ref]$cut)
             if ($activity.stalled) { $stalled.Add([string]$r.job_id) }
         }
+        $parkNotification = Get-DtJobParkNotification -RunFolder $RunFolder -JobId $r.job_id
+        if ($parkNotification) { $entry.park_notification = $parkNotification }
         $jobs.Add($entry)
     }
     # Operator notes come first and are never trimmed; follow them over anything in _build-state.md.
@@ -1881,6 +1894,16 @@ function Invoke-DtJobWait {
     if ($Any -eq $All) { throw 'DT_JOB_USAGE: wait on several jobs takes exactly one of -Any or -All (single job: wait -JobId <id> -TimeoutSec <n>).' }
     if ($TimeoutSec -le 0) { throw 'DT_JOB_USAGE: wait requires -TimeoutSec greater than 0 (for example: wait -JobId <id> -TimeoutSec 3600).' }
     foreach ($id in $ids) { if ($null -eq (Get-DtJobRecord -RunFolder $RunFolder -JobId $id)) { throw "DT_JOB_UNKNOWN: $id" } }
+    if (-not $Foreground) {
+        $eligibility = Get-DtJobParkEligibility -RunFolder $RunFolder
+        if ($eligibility.code -eq 'eligible') {
+            $quote = { param($s) "'" + $s.Replace("'", "''") + "'" }
+            $modeFlag = if ($Any) { '-Any' } else { '-All' }
+            $guard = [ordered]@{ result = 'park_required'; code = 'DT_JOB_PARK_REQUIRED'; command = "dt-job park -RunFolder $(& $quote $RunFolder) -JobId $($ids -join ',') $modeFlag -Checkpoint '<saved checkpoint>' -ResumeInstruction '<continuation>'" }
+            if ($Json) { return ($guard | ConvertTo-Json -Compress) }
+            return "DT_JOB_PARK_REQUIRED: $($guard.command)"
+        }
+    }
     $coordinator = $script:DtJobCoordinator
     $renewEverySec = Get-DtJobWaitRenewSec (Get-DtJobLease -RunFolder $RunFolder)
     $deadline = [DateTime]::UtcNow.AddSeconds($TimeoutSec)
@@ -3131,7 +3154,7 @@ if (-not $RunFolder) { throw 'DT_JOB_USAGE: -RunFolder is required.' }
 $script:DtJobExplicitParams = @($PSBoundParameters.Keys)
 # Check before approval handling, locks, or lease renewal can create the run folder.
 Assert-DtJobRunFolder -RunFolder $RunFolder -WarnExisting:($Verb -eq 'start')
-Receive-DtJobQueuedApproval -RunFolder $RunFolder
+if ($Verb -ne 'park') { Receive-DtJobQueuedApproval -RunFolder $RunFolder }
 
 # Under `pwsh -File`, `-Mutates a,b` arrives as the single string 'a,b'; split every list on commas.
 $script:RequeueReplaceDependencies = $PSBoundParameters.ContainsKey('DependsOn')
@@ -3151,7 +3174,7 @@ if ($script:DtJobCoordinator -and $Verb -ne 'lease') {
 }
 
 # A coordinator's every call reports its context; only start is ever refused on it.
-if ($script:DtJobCoordinator) {
+if ($script:DtJobCoordinator -and $Verb -ne 'park') {
     if ($Verb -ne 'mark-bootstrap') { $script:DtJobContext = Get-DtJobContextReport -RunFolder $RunFolder -CoordinatorId $script:DtJobCoordinator -RequestedHost $CoordinatorHost }
     $script:DtJobEnvelopeMaxBytes -= $script:DtJobContextReserveBytes
 }
@@ -3161,6 +3184,7 @@ $verbOutput = switch ($Verb) {
     'requeue' { Invoke-DtJobRequeue }
     'status' { Invoke-DtJobStatus }
     'wait' { Invoke-DtJobWait }
+    'park' { Invoke-DtJobPark }
     'cancel' { Invoke-DtJobCancel }
     'reconcile' { Invoke-DtJobReconcile }
     'stall-ack' { Invoke-DtJobStallAck }
