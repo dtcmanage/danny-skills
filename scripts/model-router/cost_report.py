@@ -837,7 +837,8 @@ def routing_by_task(outcome_rows: list[dict], transcript_rows: list[dict], iso_y
         attempts.sort(key=lambda row: (not isinstance(row.get("attempt"), int), row.get("attempt") or 0))
         first, last = attempts[0], attempts[-1]
         later_attempts += len(attempts) - 1
-        has_verifier = any(row.get("independent_acceptance") is not None for row in attempts)
+        # Another dispatch's verdict does not score an unknown first attempt.
+        has_verifier = first.get("attempt") == 1 and type(first.get("independent_acceptance")) is bool
         first_accepted = first.get("attempt") == 1 and first.get("independent_acceptance") is True
         verified += has_verifier
         accepted += first_accepted

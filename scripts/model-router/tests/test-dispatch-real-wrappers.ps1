@@ -311,7 +311,23 @@ if ($args -contains 'exec') {
     Write-RouterOutcomeLedger $ledger $keep $relevant
     Set-RouterDispatchAcceptance -ProvenancePath $acceptance.provenance_path -DispatchId $second.dispatch_id -Accepted $true
     $result=Update-RouterOutcomes -SourcesPath $sources
-    Check ($result.first_attempt.total -eq 1 -and $result.first_attempt.accepted -eq 0 -and $result.first_attempt.retries -eq 1) 'real filter first-attempt 0/1 with one retry, unknown and bench excluded'
+    $firstProvenance=Join-Path $ms 'report-build-a1.md.provenance.json'
+    $firstEvidence=Read-RouterDispatchEvidence $firstProvenance
+    $metricRows=(Read-RouterOutcomeLedger $ledger).records
+    $firstOutcome=$metricRows['dispatch:'+$first.dispatch_id]
+    $secondOutcome=$metricRows['dispatch:'+$second.dispatch_id]
+    # A blank report fails the wrapper, but supplies no independent verdict.
+    # Its accepted retry must not turn that unknown into a known rejection.
+    Check ($firstEvidence.pass -is [bool] -and $firstEvidence.pass -eq $false -and $firstEvidence.failure_category -eq 'model-output' -and $null -eq $firstEvidence.independent_acceptance -and $null -eq $firstOutcome.independent_acceptance -and $null -eq $firstOutcome.pass -and $firstOutcome.retry_count -eq 1) 'real wrapper failure preserves unknown quality and its recorded retry'
+    Check ($secondOutcome.independent_acceptance -is [bool] -and $secondOutcome.independent_acceptance -eq $true -and $secondOutcome.attempt -eq 2 -and $secondOutcome.prior_dispatch_id -eq $first.dispatch_id) 'real accepted retry retains its own verdict and first-attempt linkage'
+    Check ($result.first_attempt.total -eq 0 -and $result.first_attempt.accepted -eq 0 -and $result.first_attempt.retries -eq 0) 'real filter first-attempt 0/0 excludes unknown even with accepted retry; summary retries cover eligible first attempts only'
+    # Now give the intended known-failure case its own explicit verifier verdict.
+    Set-RouterDispatchAcceptance -ProvenancePath $firstProvenance -DispatchId $first.dispatch_id -Accepted $false
+    $result=Update-RouterOutcomes -SourcesPath $sources
+    $firstEvidence=Read-RouterDispatchEvidence $firstProvenance
+    $firstOutcome=(Read-RouterOutcomeLedger $ledger).records['dispatch:'+$first.dispatch_id]
+    Check ($firstEvidence.independent_acceptance -is [bool] -and $firstEvidence.independent_acceptance -eq $false -and $firstOutcome.independent_acceptance -is [bool] -and $firstOutcome.independent_acceptance -eq $false -and $firstOutcome.pass -is [bool] -and $firstOutcome.pass -eq $false) 'real explicit rejection persists as Boolean false in provenance and ledger'
+    Check ($result.first_attempt.total -eq 1 -and $result.first_attempt.accepted -eq 0 -and $result.first_attempt.retries -eq 1) 'real filter first-attempt 0/1 with one retry after explicit rejection, unknown and bench excluded'
     $beforeBytes=[IO.File]::ReadAllText($ledger);$beforeTime=(Get-Item $ledger).LastWriteTimeUtc
     $again=Update-RouterOutcomes -SourcesPath $sources
     Check ($again.new_records -eq 0 -and [IO.File]::ReadAllText($ledger) -ceq $beforeBytes -and (Get-Item $ledger).LastWriteTimeUtc -eq $beforeTime) 'repeat update is zero new with untouched ledger'

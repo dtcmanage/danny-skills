@@ -1,5 +1,9 @@
 # dt-build — CHANGELOG
 
+## 2.74.5
+
+- Keep unknown router quality outcomes out of drift and reporting failure denominators.
+
 ## 2.74.4
 
 - Correct fractional heartbeat window accounting; track owned detached Linux worker CPU and job-private routed output without masking idle work.

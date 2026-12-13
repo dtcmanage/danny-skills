@@ -406,6 +406,44 @@ try {
     $aliasRoster = $exceptionRoster | ConvertTo-Json -Depth 30 | ConvertFrom-Json -Depth 30
     $aliasRoster.jobs.coder.category_overrides.'ui-frontend' | Add-Member backup ([pscustomobject]@{model='claude-sonnet-5';vendor='claude'})
     Assert-True ((ConvertTo-RouterOutcomeModel 'sonnet' $aliasRoster) -ceq 'claude-sonnet-5') 'alias discovery includes override-only models'
+    # Unknown first dispatches must not borrow a verifier verdict from a related
+    # attempt/model. Use only disposable ledger state and the locked importer:
+    # no provider, benchmark or alert transport is invoked.
+    $unknownErrors = [Collections.Generic.List[string]]::new()
+    foreach ($case in @('unknown','known-bad','known-good','sticky')) {
+        $env:DT_MODEL_ROUTER_STATE = Join-Path $temp "unknown-$case"
+        $caseState = Get-RouterStateDir
+        $caseSources = Join-Path $caseState 'sources.json'
+        [IO.File]::WriteAllText($caseSources, '[]')
+        Write-RouterJsonAtomic (Join-Path $caseState 'roster.json') $roster
+        $holder = $roster.jobs.'deep-thinker'.first
+        $rows = [Collections.Generic.List[object]]::new()
+        foreach ($i in 1..10) {
+            $rows.Add([pscustomobject]@{key="prior:$i";source='dt-build';attempt=1;pass=$true;model=$holder;category='analysis';lane='claude';at='2026-08-01T12:00:00Z';failure_category=$null})
+            $verdict = if ($case -eq 'known-good') { $true } elseif ($case -eq 'known-bad' -or $i -eq 1) { $false } else { $null }
+            $rows.Add([pscustomobject]@{key="dispatch:recent-$i";source='dispatch';dispatch_id="recent-$i";logical_task_id="task-$i";attempt=1;pass=$verdict;independent_acceptance=$verdict;model=$holder;category='analysis';lane='claude';at='2026-09-25T12:00:00Z';failure_category=$null;execution_result='success'})
+            if ($i -gt 1) {
+                # Include a later accepted retry, another model's accepted first
+                # attempt, and another model's rejected first attempt.
+                $relatedVerdict = $i % 3 -ne 0
+                $rows.Add([pscustomobject]@{key="dispatch:related-$i";source='dispatch';dispatch_id="related-$i";logical_task_id="task-$i";attempt=$(if ($i % 3 -eq 1) {2} else {1});pass=$relatedVerdict;independent_acceptance=$relatedVerdict;model='gpt-6.1-sol';category='analysis';lane='codex';at='2026-09-25T13:00:00Z';failure_category=$null;execution_result='success'})
+            }
+        }
+        if ($case -eq 'sticky') { Write-RouterJsonAtomic (Join-Path $caseState 'drift-marks.json') @([pscustomobject]@{model=$holder;job='deep-thinker';marked_at='2026-09-26T12:00:00Z';prior_rate=1.0;recent_rate=0.0}) }
+        [IO.File]::WriteAllLines((Join-Path $caseState 'outcomes.jsonl'), [string[]]@($rows | ForEach-Object { $_ | ConvertTo-Json -Compress }))
+        $result = Update-RouterOutcomesLocked -Now $script:now -SourcesPath $caseSources
+        $marks = @(Read-RouterJsonArray (Join-Path $caseState 'drift-marks.json'))
+        $expectedMarks = if ($case -in @('known-bad','sticky')) {1} else {0}
+        if ($marks.Count -ne $expectedMarks) { $unknownErrors.Add("${case}: expected $expectedMarks marks, got $($marks.Count)") }
+        # Six related rows are known first attempts (three true, three false).
+        $expectedTotal = if ($case -in @('unknown','sticky')) {17} else {26}
+        $expectedAccepted = if ($case -eq 'known-good') {23} else {13}
+        if ($result.first_attempt.total -ne $expectedTotal -or $result.first_attempt.accepted -ne $expectedAccepted) { $unknownErrors.Add("${case}: expected $expectedAccepted/$expectedTotal, got $($result.first_attempt.accepted)/$($result.first_attempt.total)") }
+        $persisted = @(Get-Content (Join-Path $caseState 'outcomes.jsonl') | ForEach-Object { $_ | ConvertFrom-Json })
+        if ($case -in @('unknown','sticky') -and @($persisted | Where-Object { $_.key -like 'dispatch:recent-*' -and $null -eq $_.pass -and $null -eq $_.independent_acceptance }).Count -ne 9) { $unknownErrors.Add("${case}: unknown evidence changed") }
+        if ($case -eq 'known-bad' -and ($marks.Count -ne 1 -or $marks[0].recent_rate -ne 0)) { $unknownErrors.Add('known-bad: ten explicit rejections must flag at zero acceptance') }
+    }
+    Assert-True ($unknownErrors.Count -eq 0) ('own-dispatch acceptance denominators and sticky drift: ' + ($unknownErrors -join '; '))
     Write-Output "SUMMARY: $script:passed passed"
 } finally { Exit-RouterTestCodexHome $fixtureCodexHome;
     $env:DT_MODEL_ROUTER_STATE = $saved

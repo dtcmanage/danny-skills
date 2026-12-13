@@ -139,6 +139,18 @@ def test_execution_success_without_verifier_stays_outside_the_denominator() -> N
     assert summary["execution_success"] == 2
 
 
+@pytest.mark.parametrize("attempt,model", [(1, "claude-opus-5-5"), (2, "gpt-6-sol")])
+@pytest.mark.parametrize("verdict", [True, False])
+def test_other_dispatch_verdict_does_not_score_unknown_first(attempt, model, verdict) -> None:
+    summary = summarize([
+        dispatch("t", "unknown"),
+        dispatch("t", "verified", attempt=attempt, actual_model=model,
+                 independent_acceptance=verdict),
+    ])
+    assert (summary["first_attempt_accepted"], summary["verified_tasks"], summary["unverified_tasks"]) == (0, 0, 1)
+    assert summary["tasks"][0][5] == "no verifier"
+
+
 def test_failure_kinds_stay_separate_and_unknown_stays_unknown() -> None:
     summary = summarize([
         dispatch("a", "1", execution_result="failure", failure_category="model-output"),

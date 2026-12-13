@@ -1,5 +1,7 @@
 # dt-writing-draft changelog
 
+- 0.3.18 (2026-12-12): Keep unknown router quality outcomes out of drift and reporting failure denominators.
+
 - 0.3.17 (2026-12-08): Router: Codex weekly guard is now per category (mechanical/extraction 99%, code-review 98%, all else 95%) so cheap work stays off Claude when Codex is near its limit.
 
 - 0.3.16 (2026-11-29): Model router outcome sync now appends one row under the lock (30 s wait); update-outcomes merges append-only snapshots and ledger readers keep the last row per key.

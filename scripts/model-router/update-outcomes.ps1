@@ -287,13 +287,9 @@ function Update-RouterOutcomesLocked {
     $unresolvedFolder = Join-Path $state 'outcome-pending/unresolved'
     $unresolved = if (Test-Path -LiteralPath $unresolvedFolder -PathType Container) { @(Get-ChildItem -LiteralPath $unresolvedFolder -Filter '*.txt' -File).Count } else { 0 }
     $nowUtc = $Now.ToUniversalTime()
-    $verifiedTasks = @{}
-    foreach ($row in $dispatchRows) {
-        if ($null -ne (Get-DispatchValue $row 'independent_acceptance')) { $verifiedTasks[$row.logical_task_id] = $true }
-    }
-    # First-attempt acceptance is per logical task with an independent verifier result,
-    # including a later accepted retry; unverified work and bench evidence stay separate.
-    $eligible = @($values | Where-Object { (Get-RouterOutcomeValue $_ 'source') -notin @('canary','bench','dispatch-event') -and (Get-DispatchValue $_ 'attempt') -eq 1 -and (Get-DispatchValue $_ 'failure_category') -notin @('environment','tooling','capacity') -and (-not (Get-DispatchValue $_ 'dispatch_id') -or $verifiedTasks.ContainsKey($_.logical_task_id)) })
+    # Score only known verdicts on this first attempt. A related retry/model's
+    # verdict cannot establish acceptance or rejection of an unverified dispatch.
+    $eligible = @($values | Where-Object { (Get-RouterOutcomeValue $_ 'source') -notin @('canary','bench','dispatch-event') -and (Get-DispatchValue $_ 'attempt') -eq 1 -and (Get-DispatchValue $_ 'failure_category') -notin @('environment','tooling','capacity') -and (Get-DispatchValue $_ 'pass') -is [bool] -and (-not (Get-DispatchValue $_ 'dispatch_id') -or (Get-DispatchValue $_ 'independent_acceptance') -is [bool]) })
     $firstAttempt = [pscustomobject]@{accepted=@($eligible | Where-Object { (Get-DispatchValue $_ 'pass') -eq $true }).Count; total=$eligible.Count; retries=(@($eligible | ForEach-Object { [int](Get-DispatchValue $_ 'retry_count') }) | Measure-Object -Sum).Sum}
     if ($rosterRead.source -ne 'state') { return [pscustomobject]@{ unresolved_count=$unresolved; new_records=$newCount; total_records=$values.Count; first_attempt=$firstAttempt; alerts=@(); proposal=$null } }
     $roster = $rosterRead.roster
