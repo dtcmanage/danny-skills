@@ -601,6 +601,35 @@ class GateScopeTests(unittest.TestCase):
         self.assertEqual(result["gate_scope_base"]["sha"], gated)
         self.assertEqual(result["changed_paths"], ["subsequent.py"])
 
+    def test_oversized_scope_is_passed_by_file_without_env_overflow(self) -> None:
+        # File Sorter AI-22: a >131072-byte scope string made Linux refuse to launch pwsh.
+        self.write("gate.py", "import os, json\nfrom pathlib import Path\n"
+                   "Path('.dt-build/executed.json').write_text(json.dumps(dict(\n"
+                   "  inline='DT_BUILD_GATE_SCOPE_JSON' in os.environ,\n"
+                   "  scope=Path(os.environ['DT_BUILD_GATE_SCOPE_FILE']).read_text())))\n")
+        self.commit("file-gate")
+        small = self.produce()
+        self.assertEqual(small.returncode, 0, small.stderr)
+        executed = json.loads((self.repo / ".dt-build/executed.json").read_text())
+        record = json.loads(self.output.read_text())
+        self.assertTrue(executed["inline"])
+        self.assertEqual(json.loads(executed["scope"]), record["gate_scope"])
+        self.assertEqual(record["gate"]["scope_env"], "inline_and_file")
+        for index in range(1400):
+            self.write(f"bulk/{'p' * 100}-{index:05d}.txt", "x\n")
+        self.commit("bulk-paths")
+        large = self.produce()
+        self.assertEqual(large.returncode, 0, large.stderr)
+        record = json.loads(self.output.read_text())
+        executed = json.loads((self.repo / ".dt-build/executed.json").read_text())
+        scope_text = Path(record["gate"]["scope_file"]).read_text()
+        self.assertGreater(len(scope_text.encode()), 131072)
+        self.assertFalse(executed["inline"])
+        self.assertEqual(executed["scope"], scope_text)
+        self.assertEqual(json.loads(scope_text), record["gate_scope"])
+        self.assertEqual(record["gate"]["scope_env"], "file_only")
+        self.assertEqual(record["gate"]["result"], "PASS")
+
     def test_produced_current_head_empty_delta_requires_full_final_checks(self) -> None:
         completed = self.produce()
         self.assertEqual(completed.returncode, 0, completed.stderr)

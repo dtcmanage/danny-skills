@@ -8,7 +8,7 @@ param(
     [switch]$WriteMode,
     [switch]$SkipMovedPathCheck,
     [string[]]$MovedPathExclude = @(),
-    [ValidateRange(1000, 3600000)][int]$CommandTimeoutMs = 600000,
+    [ValidateRange(1000, 14400000)][int]$CommandTimeoutMs = 600000,
     [string]$DispatchId,
     [string]$ProvenancePath,
     [string]$BuilderReportPath,

@@ -75,8 +75,12 @@ python3 "<danny-skills>/skills/dt-build/scripts/record-gate.py" \
 
 Omit `--record` if no earlier external record exists; repeat it for other external records. Both
 scripts also discover `<app-worktree>/.dt-build/**/final-integration.json`. The producer resolves
-scope before execution, saves it as `gate_scope` in the integration record and passes the same JSON
-in `DT_BUILD_GATE_SCOPE_JSON` to the exact command, executed with dt-ship's convention:
+scope before execution, saves it as `gate_scope` in the integration record, writes the same JSON to
+`<output stem>.scope.json` (path and SHA-256 recorded in `gate`) and passes its absolute path in
+`DT_BUILD_GATE_SCOPE_FILE` to the exact command. `DT_BUILD_GATE_SCOPE_JSON` carries the same JSON inline
+only when it is under 64 KiB (`gate.scope_env` = `inline_and_file`; otherwise `file_only`), because Linux
+refuses any single environment string over 131072 bytes. Adopting gates read the file. A scope file
+changed by the gate fails the record. The command is executed with dt-ship's convention:
 `pwsh -NoProfile -NonInteractive -EncodedCommand` with UTF-16LE Base64 and closed stdin.
 The configured snippet retains PowerShell variables, conditionals, exceptions and exit semantics;
 no wrapper appends an exit or changes error handling. Roadmap gates also use this runner and can

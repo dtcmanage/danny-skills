@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import hashlib
 import importlib.util
 import json
 import os
@@ -17,6 +18,8 @@ SPEC = importlib.util.spec_from_file_location("gate_scope", Path(__file__).with_
 SCOPE = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(SCOPE)
 ACTIVE = "DT_BUILD_RECORD_GATE_ACTIVE"
+# Linux refuses one environment string over 131072 bytes (MAX_ARG_STRLEN); stay well below it.
+INLINE_SCOPE_MAX = 65536
 RAM_SCRATCH_TOOL = "/home/danny/Claude/_system-tools/ram-scratch/ram-scratch"
 
 
@@ -110,6 +113,7 @@ def run_gate(repo: Path, command: str, scope: str, contracts: list[str],
         contracts = SCOPE.contract_paths([*contracts, gate_config])
     output = safe_output(repo, output)
     log = safe_output(repo, output.with_suffix(".gate.log"))
+    scope_file = safe_output(repo, output.with_suffix(".scope.json"))
     targets = active_targets(repo, output, log)
     record = json.loads(output.read_text(encoding="utf-8")) if output.exists() else {}
     if not isinstance(record, dict):
@@ -125,11 +129,19 @@ def run_gate(repo: Path, command: str, scope: str, contracts: list[str],
                 scope=scope, gate_config=identity, contract_paths=contracts, contract_snapshot=dependencies,
                 before=before, after=None, clean=False, result="FAIL", exit_code=None,
                 log_path=str(log))
+    scope_json = json.dumps(selection)
+    gate["scope_file"] = str(scope_file)
+    gate["scope_file_sha256"] = hashlib.sha256(scope_json.encode("utf-8")).hexdigest()
+    gate["scope_env"] = "inline_and_file" if len(scope_json.encode("utf-8")) < INLINE_SCOPE_MAX else "file_only"
     record.update(gate=gate, gate_scope=selection)
     # Invalidate any old PASS before launching, including interruptions/crashes.
     atomic_record(output, record)
     log.parent.mkdir(parents=True, exist_ok=True)
-    env = dict(os.environ, **{ACTIVE: json.dumps(targets), "DT_BUILD_GATE_SCOPE_JSON": json.dumps(selection)})
+    scope_file.write_text(scope_json, encoding="utf-8")
+    env = dict(os.environ, **{ACTIVE: json.dumps(targets), "DT_BUILD_GATE_SCOPE_FILE": str(scope_file)})
+    env.pop("DT_BUILD_GATE_SCOPE_JSON", None)
+    if gate["scope_env"] == "inline_and_file":
+        env["DT_BUILD_GATE_SCOPE_JSON"] = scope_json
     # Match Invoke-ShipStep in dt-ship/scripts/ship.ps1: UTF-16LE EncodedCommand,
     # no profile, no interactive input, and no wrapper that changes exit semantics.
     encoded = base64.b64encode(command.encode("utf-16le")).decode("ascii")
@@ -151,6 +163,10 @@ def run_gate(repo: Path, command: str, scope: str, contracts: list[str],
         gate["result"] = "PASS" if gate["clean"] and gate["exit_code"] == 0 else "FAIL"
         # Recheck destinations in case the gate changed ignore rules or links.
         safe_output(repo, output)
+        safe_output(repo, scope_file)
+        if hashlib.sha256(scope_file.read_bytes()).hexdigest() != gate["scope_file_sha256"]:
+            gate["clean"] = False
+            gate["result"] = "FAIL"
         atomic_record(output, record)
     return record
 

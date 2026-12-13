@@ -81,7 +81,7 @@ This initial milestone harness does not replace section 5's final gate.
   `<danny-skills>/skills/dt-build/scripts/record-gate.py` as the tracked final-gate job against the
   clean committed candidate, with the exact configured gate (or explicit roadmap gate if absent).
   Use that reference's executable command. The producer calls `resolve-gate-scope.py`, supplies
-  `DT_BUILD_GATE_SCOPE_JSON` and executes the unchanged command, then atomically writes actual
+  `DT_BUILD_GATE_SCOPE_FILE` (plus inline `DT_BUILD_GATE_SCOPE_JSON` under 64 KiB) and executes the unchanged command, then atomically writes actual
   before/after and dependency evidence plus the resolver output to `final-integration.json`.
   dt-build supplies the verified nearest successful ancestor/base and changed paths, including working
   changes; the app gate owns suite selection. Command, coverage scope, committed tree and unchanged gate

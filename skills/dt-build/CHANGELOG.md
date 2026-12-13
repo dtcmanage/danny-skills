@@ -1,5 +1,9 @@
 # dt-build — CHANGELOG
 
+## 2.75.0
+
+- record-gate passes gate scope by file (DT_BUILD_GATE_SCOPE_FILE, SHA-256 recorded); inline DT_BUILD_GATE_SCOPE_JSON only under 64 KiB, fixing Linux Errno 7 on large scopes (File Sorter AI-22). Acceptance command timeout maximum raised from 60 min to 4 h.
+
 ## 2.74.5
 
 - Keep unknown router quality outcomes out of drift and reporting failure denominators.
