@@ -77,6 +77,18 @@ try {
         $pick = Resolve-RouterModel -Category routine-coding -Lane $step[0] -EscalateFrom $step[1] -Catalog $catalog
         Assert-True ($pick.model -eq $step[2] -and $pick.reason -match 'one rung up') "ladder step $($step[1])"
     }
+    # A Claude CLI update dropped claude-haiku-4-5-20251001 (2026-12-11); Command Center rejected every pick.
+    Assert-True ($null -eq (Get-RouterClaudeShippedModels)) 'fake claude CLI leaves the shipped-model check open'
+    $env:DT_ROUTER_CLAUDE_SHIPPED_MODELS = 'claude-haiku-4-5,claude-haiku-5-5,claude-opus-5-5'
+    try {
+        $pick = Resolve-RouterModel -Category mechanical -Lane claude -Catalog $catalog
+        Assert-True ($pick.status -eq 'wait' -and $null -eq $pick.model -and $pick.alerts -contains 'roster-model-unselectable:claude-haiku-4-5-20251001' -and $pick.reason -match 'not shipped by the installed Claude CLI') 'unshipped Claude pick waits on a Claude-only lane'
+        $pick = Resolve-RouterModel -Category planning -Lane claude -Catalog $catalog
+        Assert-True ($pick.model -eq 'claude-opus-5-5' -and $pick.status -eq 'ok') 'shipped Claude pick is unchanged'
+        Assert-True ((Resolve-RouterModel -Category mechanical -Lane claude -SkipModelCheck -Catalog $catalog).model -eq 'claude-haiku-4-5-20251001') '-SkipModelCheck skips the shipped-model check'
+        $env:DT_ROUTER_CLAUDE_SHIPPED_MODELS = 'claude-haiku-4-5-20251001'
+        Assert-True ((Resolve-RouterModel -Category mechanical -Lane claude -Catalog $catalog).model -eq 'claude-haiku-4-5-20251001') 'listed Claude id stays selectable'
+    } finally { Remove-Item Env:DT_ROUTER_CLAUDE_SHIPPED_MODELS -ErrorAction SilentlyContinue }
     foreach ($step in @(@('haiku','claude-sonnet-5'),@('sonnet','claude-opus-5-5'),@('sonnet[1m]','claude-opus-5-5'),@('opus','claude-opus-5-5'))) {
         Assert-True ((Resolve-RouterModel -Category routine-coding -Lane claude -EscalateFrom $step[0] -Catalog $catalog).model -eq $step[1]) "alias escalation $($step[0])"
     }

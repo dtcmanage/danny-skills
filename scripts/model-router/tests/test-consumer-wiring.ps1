@@ -35,6 +35,8 @@ try {
     $state = Join-Path $temp 'state'
     New-Item -ItemType Directory -Path $state | Out-Null
     $env:DT_MODEL_ROUTER_STATE = $state
+    # Hermetic Claude CLI model list: the resolver otherwise reads the installed binary.
+    $env:DT_ROUTER_CLAUDE_SHIPPED_MODELS = 'claude-haiku-4-5-20251001,claude-opus-5-5,claude-sonnet-5,claude-fable-5-1'
     $env:DT_MODEL_ROUTER_CODEX_SESSIONS = Join-Path $temp 'empty-sessions'
     New-Item -ItemType Directory -Path $env:DT_MODEL_ROUTER_CODEX_SESSIONS | Out-Null
     Write-Utf8 (Join-Path $state 'last-check.json') (@{ checked_at = (Get-Date).ToString('o') } | ConvertTo-Json)
@@ -679,6 +681,7 @@ Write-Output (@{ type = 'result'; is_error = `$false; result = `$message; total_
 
     Write-Output "SUMMARY: $script:passed passed"
 } finally {
+    Remove-Item Env:DT_ROUTER_CLAUDE_SHIPPED_MODELS -ErrorAction SilentlyContinue
     $env:DT_MODEL_ROUTER_CLAUDE_CREDENTIALS = $priorClaudeCredentials
     foreach ($name in $saved.Keys) { [Environment]::SetEnvironmentVariable($name, $saved[$name]) }
     Remove-Item -LiteralPath $temp -Recurse -Force -ErrorAction SilentlyContinue

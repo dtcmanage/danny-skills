@@ -38,6 +38,30 @@ function Test-RouterCodexSelectable {
     return (@(Get-CodexModelLadder -Catalog ([pscustomobject]@{ models = @($copy) })) -contains $Model)
 }
 
+function Get-RouterClaudeShippedModels {
+    # The Claude model ids the installed Claude CLI ships, read the way Command Center v2 validates a
+    # pick (the same id pattern over the binary). Returns $null when unknown (no native CLI, a test
+    # fake, or a read failure) so callers fail open. DT_ROUTER_CLAUDE_SHIPPED_MODELS (comma list) overrides.
+    if ($null -ne $env:DT_ROUTER_CLAUDE_SHIPPED_MODELS) { return @($env:DT_ROUTER_CLAUDE_SHIPPED_MODELS -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ }) }
+    try {
+        $cmd = Get-Command claude -ErrorAction Stop | Select-Object -First 1
+        if ($cmd.CommandType -ne 'Application') { return $null }
+        $item = Get-Item -LiteralPath ((Resolve-Path -LiteralPath $cmd.Source).Path) -ErrorAction Stop
+        if ($item.LinkType) { $item = Get-Item -LiteralPath $item.ResolvedTarget -ErrorAction Stop }
+        $key = "$($item.FullName)|$($item.LastWriteTimeUtc.Ticks)|$($item.Length)"
+        $cachePath = Join-Path (Get-RouterStateDir) 'claude-cli-models.json'
+        if (Test-Path -LiteralPath $cachePath) {
+            $cached = Get-Content -LiteralPath $cachePath -Raw | ConvertFrom-Json
+            if ($cached.key -ceq $key) { return @($cached.models) }
+        }
+        $grep = Get-Command grep -CommandType Application -ErrorAction Stop | Select-Object -First 1
+        $ids = @(& $grep.Source -aoE 'claude-(haiku|sonnet|opus|fable)-[a-zA-Z0-9.-]+' -- $item.FullName | Sort-Object -Unique)
+        if ($LASTEXITCODE -gt 1 -or $ids.Count -eq 0) { return $null }
+        [IO.File]::WriteAllText($cachePath, (ConvertTo-Json -InputObject ([pscustomobject]@{ key = $key; models = $ids }) -Depth 3), [Text.UTF8Encoding]::new($false))
+        return $ids
+    } catch { return $null }
+}
+
 function Get-RouterAgentAlias {
     # dt-review's Claude invoker takes a family alias, not a model id: map the router's
     # Claude pick (claude-<family>-...) to opus, sonnet, haiku, or fable. Null when the
@@ -72,7 +96,7 @@ function Complete-RouterResult {
 }
 
 function Resolve-RouterRosterPick {
-    param([object]$Read, [string]$Category, [string]$Lane, [bool]$IsProtected, [string]$EscalateFrom, [object]$Catalog, [string]$Difficulty = 'standard', [string]$RetryAtHardFrom)
+    param([object]$Read, [string]$Category, [string]$Lane, [bool]$IsProtected, [string]$EscalateFrom, [object]$Catalog, [string]$Difficulty = 'standard', [string]$RetryAtHardFrom, [bool]$SkipClaudeShippedCheck)
     $job = Get-RouterCategoryJob -Category $Category
     if ($IsProtected -and $job -eq 'fast') { $job = 'coder' }
     $entry = $Read.roster.jobs.$job
@@ -247,6 +271,17 @@ function Resolve-RouterRosterPick {
             } else { $chosen = $null; $reason = "Wait: $unselectable unselectable on constrained or unavailable lane." }
         }
     }
+    if ($chosen -and $chosen.vendor -eq 'claude' -and -not $SkipClaudeShippedCheck) {
+        $shipped = Get-RouterClaudeShippedModels
+        if ($null -ne $shipped -and $shipped -cnotcontains $chosen.model) {
+            # A Claude CLI update can drop an id the roster still names (claude-haiku-4-5-20251001, 2026-12-11).
+            $unselectable = $chosen.model
+            $alerts.Add("roster-model-unselectable:$unselectable")
+            if (-not $Lane -and $other -and $other.vendor -ne 'claude') {
+                $chosen = $other; $reason = $(if ($tieReason) { "Selected $($chosen.model): $unselectable not shipped by the installed Claude CLI." } else { "Backup used: $unselectable not shipped by the installed Claude CLI." })
+            } else { $chosen = $null; $reason = "Wait: $unselectable not shipped by the installed Claude CLI on constrained or unavailable lane." }
+        }
+    }
     if ($tieReason -and $reason -cne $tieReason) { $reason = "Quota tie-break ($($labels -join '; ')). $reason" }
     $model = if ($chosen) { $chosen.model } else { $null }
     if ($effective.override_slots.Count) { $reason += " (category exception $Category)" }
@@ -393,7 +428,7 @@ function Resolve-RouterModel {
         $recorded = Add-RouterVendorBlock @blockArgs
     }
     $rosterRead = Read-RouterRoster
-    $result = Resolve-RouterRosterPick -Read $rosterRead -Category $Category -Lane $Lane -IsProtected ([bool]$Protected -or $Category -eq 'long-form-writing') -EscalateFrom $EscalateFrom -Catalog $Catalog -Difficulty $Difficulty -RetryAtHardFrom $RetryAtHardFrom
+    $result = Resolve-RouterRosterPick -Read $rosterRead -Category $Category -Lane $Lane -IsProtected ([bool]$Protected -or $Category -eq 'long-form-writing') -EscalateFrom $EscalateFrom -Catalog $Catalog -Difficulty $Difficulty -RetryAtHardFrom $RetryAtHardFrom -SkipClaudeShippedCheck ([bool]$SkipModelCheck)
     $entry = $rosterRead.roster.jobs.($result.job)
     $result | Add-Member -NotePropertyName difficulty -NotePropertyValue $(if ($tieredJob) { $Difficulty } else { $null })
     $result | Add-Member -NotePropertyName vendor_block_recorded -NotePropertyValue $recorded

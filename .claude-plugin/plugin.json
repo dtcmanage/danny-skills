@@ -1,6 +1,6 @@
 {
   "name": "danny-skills",
-  "version": "1.4.44",
+  "version": "1.4.45",
   "description": "Personal skill pack. Pipeline: dt-plan -> dt-visualize-plan -> optional dt-prototype -> dt-review -> dt-roadmap -> dt-build, with dt-visualize-design rendering finalized designs. Authoring: dt-tune (approval-gated SKILL.md amendments). Session hygiene: dt-session-audit (autonomous end-of-session capture across CLAUDE.md / MEMORY.md / CONTEXT.md / glossary.md), dt-memory-hygiene (periodic bloat cleanup), dt-handoff (single-use session continuity). Writing: dt-writing-draft and dt-writing-edit (sourced drafting and editing for letters, papers, copy). Visual: dt-image-gen (raster image generation via Codex's built-in gpt-image-2 engine, no API key). Git: start-work (tier-classified branch/worktree setup), git-sync-features, git-merge-feature (trunk-based feature workflow shared with Codex).",
   "author": {
     "name": "Danny Thai",
@@ -26,6 +26,7 @@
   ],
   "metadata": {
     "changelog": [
+      "1.4.45 dt-build 2.75.1, dt-review 1.19.17, dt-image-gen 0.4.17, dt-writing-draft 0.3.19, dt-writing-edit 0.4.19: model router skips Claude picks the installed Claude CLI no longer ships.",
       "1.4.44 dt-build 2.75.0: gate scope by file; 4 h acceptance timeout ceiling.",
       "1.4.43 dt-build 2.74.5; dt-review 1.19.16; dt-image-gen 0.4.16; dt-writing-draft 0.3.18; dt-writing-edit 0.4.18; model router: score explicit per-dispatch quality verdicts only, preserving unknown outcomes.",
       "1.4.42 dt-ship 0.6.2: prove gated ancestry and production against post-deploy main, accepting descendant release-train preparation commits.",

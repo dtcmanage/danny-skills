@@ -1,5 +1,9 @@
 # dt-build — CHANGELOG
 
+## 2.75.1
+
+- Model router skips a Claude pick the installed Claude CLI no longer ships (stale claude-haiku-4-5-20251001 broke the Command Center launch classifier).
+
 ## 2.75.0
 
 - record-gate passes gate scope by file (DT_BUILD_GATE_SCOPE_FILE, SHA-256 recorded); inline DT_BUILD_GATE_SCOPE_JSON only under 64 KiB, fixing Linux Errno 7 on large scopes (File Sorter AI-22). Acceptance command timeout maximum raised from 60 min to 4 h.

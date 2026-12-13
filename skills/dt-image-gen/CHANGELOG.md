@@ -1,5 +1,7 @@
 # dt-image-gen changelog
 
+- 0.4.17 (2026-12-13): Model router skips a Claude pick the installed Claude CLI no longer ships (stale claude-haiku-4-5-20251001 broke the Command Center launch classifier).
+
 - 0.4.16 (2026-12-12): Keep unknown router quality outcomes out of drift and reporting failure denominators.
 
 - 0.4.15 (2026-12-08): Router: Codex weekly guard is now per category (mechanical/extraction 99%, code-review 98%, all else 95%) so cheap work stays off Claude when Codex is near its limit.
