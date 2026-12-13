@@ -1,5 +1,9 @@
 # dt-build — CHANGELOG
 
+## 2.75.2
+
+- Fix shared Claude shipped-model discovery for adjacent IDs and version its parser cache (AI-32).
+
 ## 2.75.1
 
 - Model router skips a Claude pick the installed Claude CLI no longer ships (stale claude-haiku-4-5-20251001 broke the Command Center launch classifier).

@@ -1,5 +1,7 @@
 # dt-pipeline changelog
 
+- 0.2.5 (2026-12-13): Fix shared Claude model discovery used by pipeline review dispatch; invalidate legacy parser caches (AI-32).
+
 - 0.2.4 (2026-11-29): Detach Linux dispatch worker streams from the caller terminal; promptly stamp HUP, INT and TERM while preserving terminal intentional stops and ordinary-failure retry.
 
 - 0.2.3 (2026-11-29): Treat model router signal stops as terminal without retry or fallback; correct shared dispatch ownership.

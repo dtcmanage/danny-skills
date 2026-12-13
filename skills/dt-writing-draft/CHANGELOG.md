@@ -1,5 +1,7 @@
 # dt-writing-draft changelog
 
+- 0.3.20 (2026-12-13): Fix shared Claude shipped-model discovery for adjacent IDs and version its parser cache (AI-32).
+
 - 0.3.19 (2026-12-13): Model router skips a Claude pick the installed Claude CLI no longer ships (stale claude-haiku-4-5-20251001 broke the Command Center launch classifier).
 
 - 0.3.18 (2026-12-12): Keep unknown router quality outcomes out of drift and reporting failure denominators.

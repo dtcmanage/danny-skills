@@ -28,6 +28,7 @@ $suites = @(
     'scripts/model-router/tests/test-mac-integration.ps1',
     'scripts/model-router/tests/test-mac-observer.ps1',
     'scripts/model-router/tests/test-resolve-roster.ps1',
+    'scripts/model-router/tests/test-claude-shipped-models.ps1',
     'scripts/model-router/tests/test-roster-approval.ps1',
     'scripts/model-router/tests/test-proposal-items.ps1',
     'scripts/model-router/tests/test-router-cadence.ps1',

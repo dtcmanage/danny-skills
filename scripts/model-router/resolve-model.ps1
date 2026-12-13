@@ -38,9 +38,24 @@ function Test-RouterCodexSelectable {
     return (@(Get-CodexModelLadder -Catalog ([pscustomobject]@{ models = @($copy) })) -contains $Model)
 }
 
+function ConvertFrom-RouterClaudeModelScan {
+    param([string[]]$Candidates)
+    # Numeric runs stop before adjacent model ids or binary symbols. Validate the whole run:
+    # family, positive integer major, optional 1-2 digit minor, optional real yyyyMMdd date.
+    # In particular, an eight-digit date is never interpreted as a minor version.
+    foreach ($candidate in $Candidates) {
+        if ($candidate -cnotmatch '^claude-(haiku|sonnet|opus|fable)-[1-9][0-9]*(?:-(?:0|[1-9][0-9]?))?(?:-([0-9]{8}))?$') { continue }
+        if ($Matches[2]) {
+            $date = [datetime]::MinValue
+            if (-not [datetime]::TryParseExact($Matches[2], 'yyyyMMdd', [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::None, [ref]$date)) { continue }
+        }
+        $candidate
+    }
+}
+
 function Get-RouterClaudeShippedModels {
-    # The Claude model ids the installed Claude CLI ships, read the way Command Center v2 validates a
-    # pick (the same id pattern over the binary). Returns $null when unknown (no native CLI, a test
+    # Discover numeric model ids in the native binary without swallowing adjacent ids/symbols.
+    # Returns $null when unknown (no native CLI, a test
     # fake, or a read failure) so callers fail open. DT_ROUTER_CLAUDE_SHIPPED_MODELS (comma list) overrides.
     if ($null -ne $env:DT_ROUTER_CLAUDE_SHIPPED_MODELS) { return @($env:DT_ROUTER_CLAUDE_SHIPPED_MODELS -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ }) }
     try {
@@ -49,15 +64,24 @@ function Get-RouterClaudeShippedModels {
         $item = Get-Item -LiteralPath ((Resolve-Path -LiteralPath $cmd.Source).Path) -ErrorAction Stop
         if ($item.LinkType) { $item = Get-Item -LiteralPath $item.ResolvedTarget -ErrorAction Stop }
         $key = "$($item.FullName)|$($item.LastWriteTimeUtc.Ticks)|$($item.Length)"
+        # Version the parser contract as well as the binary identity. Old greedy scans can
+        # otherwise hide shipped models indefinitely while the binary remains unchanged.
+        $schemaVersion = 2
         $cachePath = Join-Path (Get-RouterStateDir) 'claude-cli-models.json'
         if (Test-Path -LiteralPath $cachePath) {
-            $cached = Get-Content -LiteralPath $cachePath -Raw | ConvertFrom-Json
-            if ($cached.key -ceq $key) { return @($cached.models) }
+            try {
+                $cached = Get-Content -LiteralPath $cachePath -Raw | ConvertFrom-Json
+                if ($cached.PSObject.Properties['schema_version'] -and $cached.schema_version -eq $schemaVersion -and $cached.key -ceq $key) { return @($cached.models) }
+            } catch { } # Corrupt/legacy caches must not suppress a fresh scan.
         }
         $grep = Get-Command grep -CommandType Application -ErrorAction Stop | Select-Object -First 1
-        $ids = @(& $grep.Source -aoE 'claude-(haiku|sonnet|opus|fable)-[a-zA-Z0-9.-]+' -- $item.FullName | Sort-Object -Unique)
-        if ($LASTEXITCODE -gt 1 -or $ids.Count -eq 0) { return $null }
-        [IO.File]::WriteAllText($cachePath, (ConvertTo-Json -InputObject ([pscustomobject]@{ key = $key; models = $ids }) -Depth 3), [Text.UTF8Encoding]::new($false))
+        # Include provider -vN suffixes in the candidate so validation rejects the
+        # whole provider id instead of inventing a retired unsuffixed Claude id.
+        $candidates = @(& $grep.Source -aoE 'claude-(haiku|sonnet|opus|fable)-[0-9]+([.-][0-9]+)*(-v[0-9]+)?' -- $item.FullName)
+        if ($LASTEXITCODE -gt 1) { return $null }
+        $ids = @(ConvertFrom-RouterClaudeModelScan -Candidates $candidates | Sort-Object -Unique)
+        if ($ids.Count -eq 0) { return $null }
+        [IO.File]::WriteAllText($cachePath, (ConvertTo-Json -InputObject ([pscustomobject]@{ schema_version = $schemaVersion; key = $key; models = $ids }) -Depth 3), [Text.UTF8Encoding]::new($false))
         return $ids
     } catch { return $null }
 }
