@@ -29,11 +29,15 @@ try {
         Assert-True ($pick.model -eq 'claude-opus-5-5' -and $pick.roster_source -eq 'default' -and $pick.alerts -contains 'router-roster-missing') "missing roster default $category"
         Assert-True ($pick.effort -ceq 'medium') "default effort $category"
     }
+    $pick = Resolve-RouterModel -Category mechanical -Lane claude -SkipModelCheck -Catalog $catalog
+    Assert-True ($pick.model -ceq 'claude-haiku-5-5' -and $pick.agent_alias -ceq 'haiku' -and $pick.effort -ceq 'low' -and $pick.roster_source -ceq 'default') 'missing roster defaults mechanical Claude to Haiku 5.5'
     Assert-True ((Get-RouterAlertMessage 'router-roster-missing') -eq 'Model router roster is missing; it is using the default roster.') 'missing roster alert message'
     $rosterPath = Join-Path $temp 'roster.json'
     Set-Content -LiteralPath $rosterPath -Value '{ invalid json'
     $pick = Resolve-RouterModel -Category planning -Catalog $catalog
     Assert-True ($pick.model -eq 'claude-opus-5-5' -and $pick.roster_source -eq 'default' -and $pick.validation_error -like 'ROSTER_PARSE:*' -and $pick.alerts -contains "router-roster-invalid: $($pick.validation_error)") 'invalid roster defaults and alerts'
+    $pick = Resolve-RouterModel -Category mechanical -Lane claude -SkipModelCheck -Catalog $catalog
+    Assert-True ($pick.model -ceq 'claude-haiku-5-5' -and $pick.roster_source -ceq 'default' -and $pick.validation_error -like 'ROSTER_PARSE:*') 'invalid roster defaults mechanical Claude to Haiku 5.5'
     Assert-True ((Get-RouterAlertMessage 'router-roster-invalid: fixture error') -eq 'Model router roster is invalid (fixture error); it is using the default roster.') 'invalid roster alert message'
     $roster = Get-Content -LiteralPath (Join-Path $PSScriptRoot '../../../references/model-router/default-roster.json') -Raw | ConvertFrom-Json -Depth 20
     $roster | ConvertTo-Json -Depth 20 | Set-Content -LiteralPath $rosterPath
@@ -41,7 +45,7 @@ try {
     $roster.approved = $true; $roster.approved_at = '2026-09-30T20:29:20Z'
     $roster | ConvertTo-Json -Depth 20 | Set-Content -LiteralPath $rosterPath
     $expected = @{
-        mechanical = @('gpt-6-luna','claude-haiku-4-5-20251001')
+        mechanical = @('gpt-6-luna','claude-haiku-5-5')
         'routine-coding' = @('gpt-6.1-sol','claude-opus-5-5')
         'complex-coding' = @('gpt-6.1-sol','claude-opus-5-5')
         'ui-frontend' = @('gpt-6.1-sol','claude-opus-5-5')
@@ -73,7 +77,15 @@ try {
     Assert-True ($snapshot.Count -eq 46 -and @($snapshot | Where-Object { -not $_.lane }).Count -eq 0 -and @($snapshot | Where-Object { $_.category -in @('math','analysis','classification-escalation') }).Count -eq 12) 'snapshot includes math, analysis and classification-escalation in 46 rows'
     Assert-True ((Resolve-RouterModel -Category mechanical -Lane codex -Protected -Catalog $catalog).model -eq 'gpt-6.1-sol') 'protected mechanical uses coder'
     Assert-True ((Resolve-RouterModel -Category long-form-writing -Catalog $catalog).protected) 'writing always protected'
-    foreach ($step in @(@('codex','gpt-6-luna','gpt-6.1-sol'),@('claude','claude-haiku-4-5-20251001','claude-sonnet-5'),@('claude','claude-sonnet-5','claude-opus-5-5'))) {
+    $script:blocked = @('codex')
+    $pick = Resolve-RouterModel -Category mechanical -SkipModelCheck -Catalog $catalog
+    Assert-True ($pick.model -ceq 'claude-haiku-5-5' -and $pick.vendor -ceq 'claude' -and $pick.effort -ceq 'low' -and $pick.status -ceq 'ok') 'blocked Codex falls back to mechanical Haiku 5.5'
+    $script:blocked = @()
+    $noLuna = [pscustomobject]@{ models = @([pscustomobject]@{slug='gpt-6.1-sol';visibility='list'}) }
+    $pick = Resolve-RouterModel -Category mechanical -Catalog $noLuna
+    Assert-True ($pick.model -ceq 'claude-haiku-5-5' -and $pick.alerts -contains 'roster-model-unselectable:gpt-6-luna') 'unselectable Luna falls back to mechanical Haiku 5.5'
+    Assert-True ((Resolve-RouterEscalationAlias -EscalateFrom haiku -Lane claude) -ceq 'claude-haiku-5-5') 'haiku escalation alias resolves to Haiku 5.5'
+    foreach ($step in @(@('codex','gpt-6-luna','gpt-6.1-sol'),@('claude','claude-haiku-5-5','claude-sonnet-5'),@('claude','claude-sonnet-5','claude-opus-5-5'))) {
         $pick = Resolve-RouterModel -Category routine-coding -Lane $step[0] -EscalateFrom $step[1] -Catalog $catalog
         Assert-True ($pick.model -eq $step[2] -and $pick.reason -match 'one rung up') "ladder step $($step[1])"
     }
@@ -82,13 +94,22 @@ try {
     $env:DT_ROUTER_CLAUDE_SHIPPED_MODELS = 'claude-haiku-4-5,claude-haiku-5-5,claude-opus-5-5'
     try {
         $pick = Resolve-RouterModel -Category mechanical -Lane claude -Catalog $catalog
+        Assert-True ($pick.model -ceq 'claude-haiku-5-5' -and $pick.status -ceq 'ok') 'current mechanical default is shipped by the Claude CLI'
+        # Keep the retired-id regression explicit; historical rosters can still name it.
+        $roster.jobs.fast.backup = 'claude-haiku-4-5-20251001'
+        $roster | ConvertTo-Json -Depth 20 | Set-Content -LiteralPath $rosterPath
+        $pick = Resolve-RouterModel -Category mechanical -Lane claude -Catalog $catalog
         Assert-True ($pick.status -eq 'wait' -and $null -eq $pick.model -and $pick.alerts -contains 'roster-model-unselectable:claude-haiku-4-5-20251001' -and $pick.reason -match 'not shipped by the installed Claude CLI') 'unshipped Claude pick waits on a Claude-only lane'
         $pick = Resolve-RouterModel -Category planning -Lane claude -Catalog $catalog
         Assert-True ($pick.model -eq 'claude-opus-5-5' -and $pick.status -eq 'ok') 'shipped Claude pick is unchanged'
         Assert-True ((Resolve-RouterModel -Category mechanical -Lane claude -SkipModelCheck -Catalog $catalog).model -eq 'claude-haiku-4-5-20251001') '-SkipModelCheck skips the shipped-model check'
         $env:DT_ROUTER_CLAUDE_SHIPPED_MODELS = 'claude-haiku-4-5-20251001'
         Assert-True ((Resolve-RouterModel -Category mechanical -Lane claude -Catalog $catalog).model -eq 'claude-haiku-4-5-20251001') 'listed Claude id stays selectable'
-    } finally { Remove-Item Env:DT_ROUTER_CLAUDE_SHIPPED_MODELS -ErrorAction SilentlyContinue }
+    } finally {
+        Remove-Item Env:DT_ROUTER_CLAUDE_SHIPPED_MODELS -ErrorAction SilentlyContinue
+        $roster.jobs.fast.backup = 'claude-haiku-5-5'
+        $roster | ConvertTo-Json -Depth 20 | Set-Content -LiteralPath $rosterPath
+    }
     foreach ($step in @(@('haiku','claude-sonnet-5'),@('sonnet','claude-opus-5-5'),@('sonnet[1m]','claude-opus-5-5'),@('opus','claude-opus-5-5'))) {
         Assert-True ((Resolve-RouterModel -Category routine-coding -Lane claude -EscalateFrom $step[0] -Catalog $catalog).model -eq $step[1]) "alias escalation $($step[0])"
     }

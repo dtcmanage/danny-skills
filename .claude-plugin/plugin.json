@@ -26,7 +26,7 @@
   ],
   "metadata": {
     "changelog": [
-      "1.4.46 dt-build 2.75.2, dt-review 1.19.18, dt-image-gen 0.4.18, dt-writing-draft 0.3.20, dt-writing-edit 0.4.20, dt-pipeline 0.2.5: model router parses adjacent Claude IDs and validates versions/dates; parser-versioned cache; version policy ownership includes pipeline dispatch (AI-32).",
+      "1.4.46 dt-build 2.75.2, dt-review 1.19.18, dt-image-gen 0.4.18, dt-writing-draft 0.3.20, dt-writing-edit 0.4.20, dt-pipeline 0.2.5: model router parses adjacent Claude IDs and validates versions/dates; parser-versioned cache; fast Claude backup, mechanical default and escalation rung use Haiku 5.5; version policy ownership includes pipeline dispatch (AI-32).",
       "1.4.45 dt-build 2.75.1, dt-review 1.19.17, dt-image-gen 0.4.17, dt-writing-draft 0.3.19, dt-writing-edit 0.4.19: model router skips Claude picks the installed Claude CLI no longer ships.",
       "1.4.44 dt-build 2.75.0: gate scope by file; 4 h acceptance timeout ceiling.",
       "1.4.43 dt-build 2.74.5; dt-review 1.19.16; dt-image-gen 0.4.16; dt-writing-draft 0.3.18; dt-writing-edit 0.4.18; model router: score explicit per-dispatch quality verdicts only, preserving unknown outcomes.",

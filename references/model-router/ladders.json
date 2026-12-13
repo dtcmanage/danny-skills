@@ -23,7 +23,7 @@
     },
     "claude": {
       "ladder": [
-        { "model": "claude-haiku-4-5-20251001", "frontier": false },
+        { "model": "claude-haiku-5-5", "frontier": false },
         { "model": "claude-sonnet-5", "frontier": false },
         { "model": "claude-opus-5-5", "frontier": false },
         { "model": "claude-fable-5-2", "frontier": true, "track_latest": true }
@@ -37,7 +37,7 @@
         "code-review": "claude-sonnet-5",
         "ui-frontend": "claude-sonnet-5",
         "deep-research": "claude-sonnet-5",
-        "mechanical": "claude-haiku-4-5-20251001"
+        "mechanical": "claude-haiku-5-5"
       }
     }
   }

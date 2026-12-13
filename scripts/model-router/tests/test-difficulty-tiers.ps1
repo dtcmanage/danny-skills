@@ -238,11 +238,17 @@ try {
     # Fixed values captured from resolver 5b2e633, including difficulty.
     $baseline = Get-Content (Join-Path $PSScriptRoot 'fixtures/difficulty-router-baseline.json') -Raw | ConvertFrom-Json
     foreach ($row in $baseline) {
+        # Preserve captured evidence while expecting the current mechanical Claude default.
+        if ($row.category -ceq 'mechanical' -and $row.lane -ceq 'claude') {
+            Check ($row.result.model -ceq 'claude-haiku-4-5-20251001' -and ($row.result.ranked -join ',') -ceq 'claude-haiku-4-5-20251001') 'historical mechanical baseline retains retired Haiku evidence'
+            $row.result.model = 'claude-haiku-5-5'
+            $row.result.ranked = @('claude-haiku-5-5')
+        }
         $currentPick = Resolve-RouterModel -Category $row.category -Lane $row.lane -Catalog $catalog
         Check (-not $currentPick.category_override -and $currentPick.category_override_slots -is [array] -and $currentPick.category_override_slots.Count -eq 0) 'legacy roster has no category exception'
         $currentJson = $currentPick | Select-Object -Property * -ExcludeProperty category_override,category_override_slots | ConvertTo-Json -Depth 20 -Compress
         $expectedJson = $row.result | ConvertTo-Json -Depth 20 -Compress
-        Check ($currentJson -ceq $expectedJson) "unchanged baseline JSON including difficulty: $($row.category)/$($row.lane)"
+        Check ($currentJson -ceq $expectedJson) "baseline JSON including difficulty with current defaults: $($row.category)/$($row.lane)"
     }
     $hard = Resolve-RouterModel -Category analysis -Difficulty hard -DifficultyReason 'constraints' -Catalog $catalog
     Check ($hard.effort -eq $old.effort -and $hard.difficulty -eq 'hard') 'legacy single effort used by both tiers'

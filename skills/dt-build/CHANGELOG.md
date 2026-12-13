@@ -2,7 +2,7 @@
 
 ## 2.75.2
 
-- Fix shared Claude shipped-model discovery for adjacent IDs and version its parser cache (AI-32).
+- Fix shared Claude shipped-model discovery for adjacent IDs, version its parser cache, and use Haiku 5.5 for the fast Claude backup and mechanical escalation rung (AI-32).
 
 ## 2.75.1
 

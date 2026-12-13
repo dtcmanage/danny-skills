@@ -70,11 +70,10 @@ try {
     $roster = Get-Content -Raw (Join-Path $PSScriptRoot '../../../references/model-router/default-roster.json') | ConvertFrom-Json
     $roster.approved = $true
     $roster.approved_at = [datetimeoffset]::UtcNow.ToString('o')
-    $roster.jobs.fast.backup = 'claude-haiku-5-5'
     Write-RouterJsonAtomic -Path (Join-Path $temp 'roster.json') -Value $roster
     $catalog = [pscustomobject]@{ models=@([pscustomobject]@{ slug='gpt-6-luna'; visibility='list'; priority=1 }) }
     $pick = Resolve-RouterModel -Category mechanical -Lane claude -Catalog $catalog
-    Assert-True ($pick.model -ceq 'claude-haiku-5-5' -and $pick.status -eq 'ok' -and $pick.effort -eq 'low') 'fast Claude backup selects discovered Haiku 5.5 without shipped-model override'
+    Assert-True ($pick.model -ceq 'claude-haiku-5-5' -and $pick.status -eq 'ok' -and $pick.effort -eq 'low') 'source default fast Claude backup selects discovered Haiku 5.5 without overrides'
     $env:DT_ROUTER_CLAUDE_SHIPPED_MODELS = 'claude-haiku-5-5, claude-opus-5-5'
     $script:denyScan = $true
     Assert-True ((@(Get-RouterClaudeShippedModels) -join ',') -ceq 'claude-haiku-5-5,claude-opus-5-5') 'explicit override bypasses scanner and cache'

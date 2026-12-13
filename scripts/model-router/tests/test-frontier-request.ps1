@@ -38,6 +38,12 @@ try {
         }
     }
     $baseline = Get-Content (Join-Path $PSScriptRoot 'fixtures/frontier-router-baseline.json') -Raw | ConvertFrom-Json
+    # Retain the historical fixture; only the current mechanical Claude default changed.
+    foreach ($row in @($baseline | Where-Object { $_.category -ceq 'mechanical' -and $_.lane -ceq 'claude' -and -not $_.protected })) {
+        Check ($row.result.model -ceq 'claude-haiku-4-5-20251001' -and ($row.result.ranked -join ',') -ceq 'claude-haiku-4-5-20251001') 'historical mechanical baseline retains retired Haiku evidence'
+        $row.result.model = 'claude-haiku-5-5'
+        $row.result.ranked = @('claude-haiku-5-5')
+    }
     foreach ($row in $matrix) {
         Check (-not $row.result.category_override -and $row.result.category_override_slots -is [array] -and $row.result.category_override_slots.Count -eq 0) 'default categories have no exception'
         $row.result = $row.result | Select-Object -Property * -ExcludeProperty category_override,category_override_slots

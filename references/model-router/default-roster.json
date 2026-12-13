@@ -21,7 +21,7 @@
     "fast": {
       "first": "gpt-6-luna",
       "first_vendor": "codex",
-      "backup": "claude-haiku-4-5-20251001",
+      "backup": "claude-haiku-5-5",
       "backup_vendor": "claude",
       "first_effort": "low",
       "backup_effort": "low"

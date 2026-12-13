@@ -12,6 +12,8 @@ try {
     function Set-Known([object[]]$Rows) { ConvertTo-Json -InputObject @($Rows) -Depth 5 | Set-Content -LiteralPath $known }
     function Frontier([object]$Map, [string]$Lane) { @($Map.lanes.$Lane.ladder | Where-Object frontier)[0] }
     $shipped = Get-Content -LiteralPath (Join-Path $PSScriptRoot '../../../references/model-router/ladders.json') -Raw | ConvertFrom-Json
+    Check ($shipped.lanes.claude.ladder[0].model -ceq 'claude-haiku-5-5' -and -not $shipped.lanes.claude.ladder[0].frontier) 'Claude first non-frontier rung is Haiku 5.5'
+    Check ($shipped.lanes.claude.categories.mechanical -ceq 'claude-haiku-5-5') 'mechanical Claude ladder category uses Haiku 5.5'
 
     Set-Known @(
         @{id='claude-fable-5-3';lane='claude';status='known'},
