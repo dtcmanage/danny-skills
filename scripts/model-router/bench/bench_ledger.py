@@ -11,11 +11,92 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
+import re
+import threading
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal, TypedDict
 
 from bench_outcomes import score_counts
+
+
+class PerCallRecord(TypedDict):
+    """Persisted measurement for one dispatch attempt, attributed to its own model.
+
+    Tokens are provider observations, never estimates. Missing measurements/prices
+    are null. ``provider_usage`` retains cache-write buckets for vendor rollups;
+    ``tokens.cached`` maps the provider's cached_input or cache_read bucket.
+    Duration starts at dispatch, after queue/quota wait. Attempt numbers separate
+    engine retries; transport-internal retries remain in provider usage evidence.
+    Legacy unversioned tasks use a content hash as task_version.
+    """
+    model: str
+    resolved_model: str | None
+    vendor: str
+    effort: str | None
+    role: Literal['answer', 'judge']
+    task_id: str | None
+    task_version: str | int | None
+    rep: int | None
+    attempt: int
+    tokens: dict[str, int | float | None]
+    provider_usage: dict[str, int | float] | None
+    usage_partial: bool
+    api_equivalent_usd: float | None
+    time_to_first_token_ms: int | float | None
+    duration_ms: int | float | None
+    outcome: str
+    failure_category: str | None
+
+
+def per_call_record(call: dict[str, Any], prices: dict[str, Any]) -> PerCallRecord:
+    """Normalize one call and price observed usage with the existing list rates."""
+    usage = call.get('usage')
+    if (not isinstance(usage, dict) or not {'input', 'output'} <= usage.keys()
+            or any(type(v) not in (int, float) or not math.isfinite(v) or v < 0 for v in usage.values())):
+        usage = None
+    model = call.get('resolved_model', call['model'])
+    identity = call.get('identity')
+    if call.get('failure_category') == 'identity' or (isinstance(identity, dict) and identity.get('comparison_valid') is False):
+        model = None
+    models = prices.get('models', {})
+    entry = models.get(model, models.get(re.sub(r'-\d{8}$', '', model), {})) if isinstance(model, str) else {}
+    rates = entry.get('prices_usd_per_mtok', {})
+    cost, priced = 0.0, usage is not None and isinstance(model, str)
+    for key, value in (usage or {}).items():
+        rate = None if call['vendor'] == 'claude' and key == 'cache_write' else rates.get(key)
+        if value and (type(rate) not in (int, float) or not math.isfinite(rate) or rate < 0):
+            priced = False
+        elif type(rate) in (int, float) and math.isfinite(rate) and rate >= 0:
+            cost += value * rate / 1_000_000
+    observed = usage or {}
+    return PerCallRecord(
+        model=call['model'], resolved_model=model, vendor=call['vendor'], effort=call.get('effort'),
+        role='answer' if call.get('purpose') == 'answer' else 'judge',
+        task_id=call.get('task_id'), task_version=call.get('task_version'), rep=call.get('rep'),
+        attempt=call.get('attempt', 1),
+        tokens={'input': observed.get('input'),
+                'cached': observed.get('cached_input', observed.get('cache_read')),
+                'output': observed.get('output')},
+        provider_usage=usage, usage_partial=bool(call.get('usage_partial', call.get('status') == 'unknown')),
+        api_equivalent_usd=cost if priced else None,
+        time_to_first_token_ms=call.get('time_to_first_token_ms'), duration_ms=call.get('duration_ms'),
+        outcome=call.get('status', 'unknown'), failure_category=call.get('failure_category'))
+
+
+_CALL_WRITE_LOCK = threading.Lock()
+
+
+def append_per_call(run: Path, record: PerCallRecord) -> None:
+    """Persist each completed dispatch immediately, including failed attempts.
+
+    The run directory owns per-calls.jsonl; its report/ledger row identifies the
+    run, avoiding changes to the existing report calls consumed by older tools.
+    """
+    with _CALL_WRITE_LOCK:
+        with (run / 'per-calls.jsonl').open('a', encoding='utf-8') as stream:
+            stream.write(json.dumps(record, ensure_ascii=False) + '\n')
 
 
 def scored_ranked_rounds(quality: Any) -> int | None:
@@ -68,7 +149,7 @@ def _lane(result: dict[str, Any], vendor: str) -> dict[str, Any]:
         'dispatch_failures': sum(c.get('status') != 'ok' for c in calls),
         'measured_calls': data.get('measured_calls'),
         'tokens': data.get('tokens') or {},
-        'priced_subtotal_usd': round(float(data.get('priced_subtotal_usd') or 0.0), 4),
+        'priced_subtotal_usd': float(data.get('priced_subtotal_usd') or 0.0),
         'unpriced_calls': data.get('unpriced_calls'),
         'duration_ms_total': sum(timed) if timed else None,
         'duration_ms_p50': timed[len(timed) // 2] if timed else None,
@@ -107,6 +188,7 @@ def ledger_row(result: dict[str, Any]) -> dict[str, Any]:
         'tasks': {name: {**score_counts(t for t in table.get('tasks', []) if not t.get('uninformative')),
                          'unknown': table.get('unknown'), 'count': len(table.get('tasks', []))}
                   for name, table in tables.items() if isinstance(table, dict)},
+        'per_call_path': str(Path(result['report_paths']['json']).parent / 'per-calls.jsonl') if result.get('report_paths') else None,
         'answer_reps': len(rows),
         'private_reps': sum(bool(r.get('private')) for r in rows),
         'fabrications': result.get('fabrications'),

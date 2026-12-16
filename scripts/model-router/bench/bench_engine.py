@@ -26,7 +26,7 @@ from typing import Any, Callable
 from uuid import uuid4
 
 from review import TASKS, Review, bank_hash, check_freeze, private_bank_path, task_folders
-from bench_ledger import append_ledger
+from bench_ledger import append_ledger, append_per_call, per_call_record
 from codex_appserver import structural_signature, schema_comparison, classify_failure
 
 BENCH = Path(__file__).resolve().parent
@@ -270,7 +270,9 @@ def rank_tasks(tasks: list[Path], *, run: Path, job: str, tier: str,
         record: dict[str, Any] = {'rep': rep, 'outputs': {}, 'judges': []}
         sides = list(configurations.items())
         responses = run_all(lambda item: call(item[1]['model'], item[1]['effort'],
-                                              candidate_prompt(task, private=True), 'answer'), sides, parallel)
+                                              candidate_prompt(task, private=True), 'answer',
+                                              task_id=task.name, task_version=metadata.get('version', bank_hash(task)),
+                                              rep=rep), sides, parallel)
         for (side, configuration), response in zip(sides, responses):
             answer = response.get('answer', '')
             path = run / f'{side}-{task.name}-{rep}.txt'
@@ -309,7 +311,9 @@ def rank_tasks(tasks: list[Path], *, run: Path, job: str, tier: str,
                         for label, s in zip(('A', 'B'), order)]
                 prompt, token = ranked_prompt(task, text)
                 return seed, order, token, call(judge, judge_effort, prompt, 'judge',
-                                                images=[images[s] for s in order] if images else None)
+                                                images=[images[s] for s in order] if images else None,
+                                                task_id=task.name, task_version=metadata.get('version', bank_hash(task)),
+                                                rep=rep)
             for judge, (seed, order, token, judged) in zip(judges.values(), run_all(ask, list(judges.values()), parallel)):
                 vote = judged.get('answer', '').strip().lower() if judged.get('status') == 'ok' else None
                 entry = {'model': judge, 'effort': judge_effort, 'seed': seed, 'order': order,
@@ -933,8 +937,16 @@ def _run_bench(*, job: str, candidate: str, incumbent: str, trigger: str,
                      'report_paths': {'json': str(run / 'report.json'), 'markdown': str(run / 'report.md')}}
 
     def call(model: str, level: str | None, prompt: str, purpose: str,
-             images: list[str] | None = None) -> dict[str, Any]:
+             images: list[str] | None = None, *, task_id: str,
+             task_version: str | int, rep: int, attempt: int = 1) -> dict[str, Any]:
         vendor = 'claude' if model.startswith('claude-') else 'codex'
+        def save_call(result: dict[str, Any]) -> None:
+            entry = {'model': model, 'vendor': vendor, 'purpose': purpose, **result, 'effort': level}
+            measurement = per_call_record({**entry, 'task_id': task_id, 'task_version': task_version,
+                                           'rep': rep, 'attempt': attempt}, prices or {})
+            append_per_call(run, measurement)
+            calls.append(entry)
+
         with slots:
             quota = guard.check(limits, vendor)
             if spend:
@@ -942,7 +954,7 @@ def _run_bench(*, job: str, candidate: str, incumbent: str, trigger: str,
             if model == 'gpt-image-2':
                 result = {'status': 'unknown', 'failure_category': 'environment',
                           'detail': 'Image invocation unsupported by text CLI', 'quota': quota}
-                calls.append({'model': model, 'vendor': vendor, 'purpose': purpose, **result, 'effort': level})
+                save_call(result)
                 return result
             if spend:
                 spend.count_call()
@@ -966,7 +978,7 @@ def _run_bench(*, job: str, candidate: str, incumbent: str, trigger: str,
             result = {**result, 'quota': quota, 'started_at_utc': started, 'duration_ms': duration}
             if spend:
                 spend.observe_dispatch(vendor, result)
-        calls.append({'model': model, 'vendor': vendor, 'purpose': purpose, **result, 'effort': level})
+        save_call(result)
         return result
 
     comparison_tables: list[dict[str, Any]] = []
@@ -1001,7 +1013,8 @@ def _run_bench(*, job: str, candidate: str, incumbent: str, trigger: str,
                     response = {'status': 'unknown', 'failure_category': 'environment',
                                 'detail': 'Required candidate input unavailable: ' + str(error)}
                 else:
-                    response = call(model, level, prompt, 'answer')
+                    response = call(model, level, prompt, 'answer', task_id=task.name,
+                                    task_version=metadata.get('version', bank_hash(task)), rep=rep, attempt=attempt)
                 row['response'] = response
                 status = response.get('status', 'unknown')
                 if status == 'ok':
@@ -1030,7 +1043,8 @@ def _run_bench(*, job: str, candidate: str, incumbent: str, trigger: str,
                         status = 'pass'
                         # Both judges see the same answer; ask them at the same time.
                         for judge, judged in zip(judges.values(), run_all(
-                                lambda judge: call(judge, judge_effort, prompt, 'judge'),
+                                lambda judge: call(judge, judge_effort, prompt, 'judge', task_id=task.name,
+                                                   task_version=metadata.get('version', bank_hash(task)), rep=rep, attempt=attempt),
                                 list(judges.values()), parallel)):
                             record = {'model': judge, 'effort': judge_effort, 'response': judged,
                                       'weight': 2 if model in judges.values() and judge != model else 1}
@@ -1356,31 +1370,18 @@ def summarize_calls(calls: list[dict[str, Any]], prices: dict[str, Any]) -> dict
                 'quota_before': lane[0]['quota'] if lane else None,
                 'quota_after': lane[-1].get('quota_after') if lane else None}
         for call in lane:
-            usage = call.get('usage')
-            if (not isinstance(usage, dict) or not {'input', 'output'} <= usage.keys()
-                    or any(type(v) not in (int, float) or not math.isfinite(v) or v < 0 for v in usage.values())):
+            record = per_call_record(call, prices)
+            usage = record['provider_usage']
+            if usage is None:
                 data['unmeasured_calls'] += 1
                 continue
-            data['partial_calls' if call.get('usage_partial', call.get('status') == 'unknown') else 'measured_calls'] += 1
-            model = call.get('resolved_model', call['model'])
-            models = prices.get('models', {})
-            identity = call.get('identity')
-            if call.get('failure_category') == 'identity' or (isinstance(identity, dict) and identity.get('comparison_valid') is False):
-                model = None
-            entry = models.get(model, models.get(re.sub(r'-\d{8}$', '', model), {})) if isinstance(model, str) else {}
-            rates = entry.get('prices_usd_per_mtok', {})
-            cost, priced = 0.0, isinstance(model, str)
+            data['partial_calls' if record['usage_partial'] else 'measured_calls'] += 1
             for key, value in usage.items():
                 data['tokens'][key] = data['tokens'].get(key, 0) + value
-                rate = None if vendor == 'claude' and key == 'cache_write' else rates.get(key)
-                if value and (type(rate) not in (int, float) or not math.isfinite(rate) or rate < 0):
-                    priced = False
-                elif type(rate) in (int, float) and math.isfinite(rate) and rate >= 0:
-                    cost += value * rate / 1_000_000
-            if priced:
-                data['priced_subtotal_usd'] += cost
-            else:
+            if record['api_equivalent_usd'] is None:
                 data['unpriced_calls'] += 1
+            else:
+                data['priced_subtotal_usd'] += record['api_equivalent_usd']
         totals[vendor] = data
     return totals
 
