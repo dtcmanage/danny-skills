@@ -23,7 +23,10 @@ def load_gauntlet(state: Path, tasks: Path | None = None) -> dict[str, Any]:
     latest = {}
     newest = -1
     for path in state.glob('runs/*/report.json'):
-        report = json.loads(path.read_text())
+        try:
+            report = json.loads(path.read_text())
+        except (OSError, ValueError):
+            continue  # A report still being written is skipped until the next render.
         completed = path.stat().st_mtime
         if completed > newest:
             newest, latest = completed, report

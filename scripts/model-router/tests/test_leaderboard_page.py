@@ -192,3 +192,12 @@ def test_completed_categories_and_missing_runs(tmp_path, monkeypatch):
     assert 'Data age: 2 days' in sections[0].text
     assert 'Data age: 1 days' in sections[1].text
     assert all('STALE' in section.text for section in sections)
+
+
+def test_partly_written_report_is_skipped(tmp_path):
+    state, bank = completed_state(tmp_path, 'writing')
+    broken = state / 'runs' / 'zz-partial'
+    broken.mkdir(parents=True)
+    (broken / 'report.json').write_text('{"calls": [')
+    result = load_gauntlet(state, bank)
+    assert 'writing' in result['category_completed']
