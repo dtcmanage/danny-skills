@@ -142,22 +142,34 @@ def test_overall_zero_passes_and_missing_speed_still_count():
 
 @pytest.mark.parametrize('eligible', [True, False])
 def test_pick_normalization_ignores_low_rank_and_ineligible(eligible):
-    a, b = row('a', 1, 10, 200), row('b', 1, 20, 100, vendor='y')
-    c = row('c', .1, .001, 100, rank=3)
+    a, b = row('a', .99, 10, 200), row('b', 1, 100, 100, vendor='y')
+    c = row('c', 0, .001, 100, rank=3)
     c['eligible'] = eligible
-    assert picks([a, b], 'analysis')['first']['model'] == 'a'
-    assert picks([a, b, c], 'analysis')['first']['model'] == 'a'
-    # The singleton other-vendor pool normalizes all metrics to 1.
-    assert picks([a, b, c], 'analysis')['second']['model'] == 'b'
+    # Both top-rank models are on the quality/cost frontier: a is cheaper
+    # but slower and slightly lower quality. Pool-only normalization gives
+    # a=.6*0+.25*1+.15*0=.25; b=.6*1+.25*0+.15*1=.75.
+    assert pareto_frontier([a, b]) == [a, b]
+    assert picks([a, b], 'analysis')['first']['model'] == 'b'
+    assert [a['default_score'], b['default_score']] == pytest.approx([.25, .75])
+    # Whole-category normalization would give a=.6*.99+
+    # .25*(100-10)/(100-.001)=.81900225..., beating b=.6+.15=.75.
+    # Neither rank-3 eligibility setting may change the top-rank scores.
+    assert picks([a, b, c], 'analysis')['first']['model'] == 'b'
+    assert [a['default_score'], b['default_score']] == pytest.approx([.25, .75])
+    assert picks([a, b, c], 'analysis')['second']['model'] == 'a'
 
 
 def test_holder_keeps_mathematically_equal_float_scores():
     # Quality spans 0..1, cost/speed span 0..1 (inverted).
-    # a=.6+.15*(2/3)=.7; b=.6*.5+.25+.15=.7.
-    # Their binary float sums differ; the holder must keep the tie.
-    rows = [row('a', 1, 1, 1/3), row('b', .5, 0, 0),
+    # a=3/5+(3/20)*(3/4)=57/80=.7125;
+    # b=(3/5)*(25/48)+1/4+3/20=57/80 too.
+    rows = [row('a', 1, 1, 1/4), row('b', 25/48, 0, 0),
             row('c', 0, .5, 1)]
     assert picks(rows, 'analysis', ('a', None))['first']['model'] == 'a'
+    # Raw floats favor b (.7125) over a (.7124999999999999), so this
+    # fixture exercises holder retention only after score rounding.
+    assert rows[0]['default_score'] < rows[1]['default_score']
+    assert [r['default_score'] for r in rows[:2]] == pytest.approx([.7125, .7125])
 
 
 def test_model_interval_uses_own_tasks_while_pairs_use_intersection():
