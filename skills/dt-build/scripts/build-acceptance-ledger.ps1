@@ -268,7 +268,7 @@ foreach ($mid in $milestoneIds) {
             (($_.PSObject.Properties.Name -contains 'command_results') -and @($_.command_results).Count -gt 0) -or
             (($_.PSObject.Properties.Name -contains 'artifacts_present') -and @($_.artifacts_present).Count -gt 0)
         })
-        $storedHasApprovedCheck = @($checkRecords | Where-Object { [string]$_.status -eq 'APPROVED_DOWNGRADE' }).Count -gt 0
+        $storedHasApprovedCheck = @($checkRecords | Where-Object { ($_.PSObject.Properties.Name -contains 'status') -and [string]$_.status -eq 'APPROVED_DOWNGRADE' }).Count -gt 0
         $hasCheckEvidence = $checkRecords.Count -gt 0 -and $badChecks.Count -eq 0 -and
             $namedChecks.Count -eq $checkRecords.Count -and $evidencedChecks.Count -gt 0
     }

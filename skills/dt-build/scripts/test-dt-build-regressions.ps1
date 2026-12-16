@@ -617,6 +617,15 @@ rationale: Framework limitation accepted with visible evidence.
     $sidecarSummary = & pwsh -NoProfile -File (Join-Path $scriptDir 'build-acceptance-ledger.ps1') -RoadmapPath $roadmap -WorkingTree $workingTree -OutDir $sidecarOut -RunFolder $runFolder
     Assert-True (($sidecarSummary -join "`n") -notmatch 'Router acceptance: unknown' -and (Get-Content $unavailableProv -Raw | ConvertFrom-Json).finished_utc) 'ledger prefers finished sidecar over started provenance'
 
+    # A named, evidenced check without a verdict must render as blocked under StrictMode.
+    $missingStatusRow = [ordered]@{ milestone_id='M01'; status='PASS'; commit_sha=$workingSha; checks=@(@{ name='fixture'; result='observed' }) } | ConvertTo-Json -Depth 10 -Compress
+    Write-Utf8 (Join-Path $runFolder 'acceptance-rows.jsonl') $missingStatusRow
+    $missingStatusOut = Join-Path $tempRoot 'ledger-missing-check-status'
+    & pwsh -NoProfile -File (Join-Path $scriptDir 'build-acceptance-ledger.ps1') -RoadmapPath $roadmap -WorkingTree $workingTree -OutDir $missingStatusOut -RunFolder $runFolder *> $null
+    Assert-True ($LASTEXITCODE -eq 1 -and (Test-Path (Join-Path $missingStatusOut 'build-acceptance-ledger.html'))) 'missing check status produces blocked output without crashing'
+    $missingStatusLedger = Get-Content -Raw (Join-Path $missingStatusOut 'build-acceptance-ledger.md')
+    Assert-True ($missingStatusLedger -match '\| M01 \| YES \| NO \| NO \| BLOCKED \|') 'missing check verdict never counts as passing evidence'
+
     $storedMissingTests = [ordered]@{ milestone_id='M01'; status='PASS'; commit_sha=$workingSha } | ConvertTo-Json -Compress
     Write-Utf8 -Path (Join-Path $runFolder 'acceptance-rows.jsonl') -Content $storedMissingTests
     $missingTestsOut = Join-Path $tempRoot 'ledger-missing-tests'

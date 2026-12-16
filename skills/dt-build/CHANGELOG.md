@@ -1,5 +1,9 @@
 # dt-build — CHANGELOG
 
+## 2.76.2
+
+- Guard missing check status when rendering acceptance ledgers under StrictMode; add blocked-output regression.
+
 ## 2.76.1
 
 - vendor-limits.ps1 gains -Weekly and observed_at_utc (bench spare-allowance gate)
