@@ -1,6 +1,7 @@
 param(
     [Alias('Vendor')][ValidateSet('codex','claude')][string]$RouterLimitsCliVendor,
     [Alias('Json')][switch]$RouterLimitsCliJson,
+    [Alias('Weekly')][switch]$RouterLimitsCliWeekly,
     [Alias('RecordBlock')][switch]$RouterLimitsCliRecordBlock,
     [Alias('ResetAtUtc')][datetimeoffset]$RouterLimitsCliResetAtUtc,
     [Alias('Reason')][string]$RouterLimitsCliReason
@@ -316,11 +317,10 @@ function Read-RouterCodexSavedReading {
 function Get-RouterCodexUsage {
     param([string]$SessionsRoot, [switch]$Weekly)
     if ($env:DT_ROUTER_TEST_FAKE_CLI_ROOT) { return $null }
-    # The newest of the rollout reading, the live reading (fullest window, valid for both callers), and,
-    # for weekly callers, the app-server weekly snapshot wins.
+    # Weekly callers must never consume the saved fullest window: it may be a session window.
     $readings = @(Get-RouterCodexRolloutUsage -SessionsRoot $SessionsRoot -Weekly:$Weekly
-        Read-RouterCodexSavedReading -Path (Get-RouterCodexLiveReadingPath)
-        if ($Weekly) { Read-RouterCodexSavedReading -Path (Get-RouterCodexAppServerReadingPath) }) | Where-Object { $null -ne $_ }
+        if ($Weekly) { Read-RouterCodexSavedReading -Path (Get-RouterCodexAppServerReadingPath) }
+        else { Read-RouterCodexSavedReading -Path (Get-RouterCodexLiveReadingPath) }) | Where-Object { $null -ne $_ }
     $best = $readings | Sort-Object { [datetimeoffset]$_.observed_at_utc } -Descending | Select-Object -First 1
     # Session logs refresh only when Codex runs, which the guard prevents, so a blocking reading over five
     # minutes old is re-checked live. Tests that point at fixture sessions never reach the real account
@@ -330,7 +330,11 @@ function Get-RouterCodexUsage {
         [datetimeoffset]$best.resets_at_utc -gt [datetimeoffset]::UtcNow -and
         [datetimeoffset]$best.observed_at_utc -lt [datetimeoffset]::UtcNow.AddMinutes(-5)) {
         $live = Get-RouterCodexLiveUsage
-        if ($null -ne $live) { return $live }
+        if ($null -ne $live) {
+            if (-not $Weekly) { return $live }
+            $weeklyLive = Read-RouterCodexSavedReading -Path (Get-RouterCodexAppServerReadingPath)
+            if ($null -ne $weeklyLive -and [datetimeoffset]$weeklyLive.observed_at_utc -gt [datetimeoffset]$best.observed_at_utc) { return $weeklyLive }
+        }
     }
     return $best
 }
@@ -665,11 +669,13 @@ if ($MyInvocation.InvocationName -ne '.') {
         if ($PSBoundParameters.ContainsKey('RouterLimitsCliResetAtUtc')) { $recordArgs.ResetAtUtc = $RouterLimitsCliResetAtUtc }
         $null = Add-RouterVendorBlock @recordArgs
     }
-    $usage = if ($RouterLimitsCliVendor -eq 'codex') { Get-RouterCodexUsage } else { Get-RouterClaudeUsage }
+    $usage = if ($RouterLimitsCliWeekly) { Get-RouterCachedWeeklyUsage -Vendor $RouterLimitsCliVendor }
+        elseif ($RouterLimitsCliVendor -eq 'codex') { Get-RouterCodexUsage } else { Get-RouterClaudeUsage }
     $block = @(Read-RouterJsonArray -Path (Join-Path (Get-RouterStateDir) 'vendor-blocks.json') | Where-Object { $_.vendor -eq $RouterLimitsCliVendor -and ($_.reason -eq 'vendor_incident' -or [datetimeoffset]$_.reset_at_utc -gt [datetimeoffset]::UtcNow) } | Select-Object -First 1)
     $blocked = ($block.Count -gt 0 -or ($null -ne $usage -and $usage.used_percent -ge (Get-RouterGuardPercent -Vendor $RouterLimitsCliVendor)))
     $result = [pscustomobject]@{ vendor=$RouterLimitsCliVendor; blocked=$blocked; reason=$(if ($block.Count) { $block[0].reason } elseif ($blocked) { if ($RouterLimitsCliVendor -eq 'claude') { 'Claude weekly usage at or above 95%' } else { 'Codex usage at or above 95%' } } else { $null }); used_percent=$(if ($null -ne $usage) { $usage.used_percent } else { $null }); left_percent=$(if ($null -ne $usage) { [Math]::Max(0.0, 100.0 - [double]$usage.used_percent) } else { $null }); usage=(Format-RouterUsageText -Usage $usage); resets_at_utc=$(if ($null -ne $usage) { $usage.resets_at_utc } else { $null }) }
     if ($RouterLimitsCliVendor -eq 'claude') { $result | Add-Member -NotePropertyName session_percent -NotePropertyValue $(if ($null -ne $usage) { $usage.session_percent } else { $null }) }
+    $result | Add-Member -NotePropertyName observed_at_utc -NotePropertyValue $(if ($null -ne $usage -and $usage.PSObject.Properties['observed_at_utc']) { ([datetimeoffset]$usage.observed_at_utc).ToUniversalTime().ToString('o') } else { $null })
     if ($RouterLimitsCliJson) { $result | ConvertTo-Json -Compress -Depth 5 } else {
         $status = if ($blocked) { 'blocked' } else { 'available' }
         "$(Format-RouterUsageMessage -Vendor $RouterLimitsCliVendor -Usage $result); $status"

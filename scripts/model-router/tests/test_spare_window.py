@@ -1,6 +1,7 @@
 """Threshold and vendor isolation checks without live quota calls."""
 from datetime import datetime, timedelta, timezone
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -16,7 +17,8 @@ NOW = datetime(2026, 12, 16, 12, tzinfo=timezone.utc)
 
 def reading(vendor='codex', left=20, hours=1):
     return {'vendor': vendor, 'left_percent': left,
-            'resets_at_utc': (NOW + timedelta(hours=hours)).isoformat(), 'blocked': False}
+            'resets_at_utc': (NOW + timedelta(hours=hours)).isoformat(), 'blocked': False,
+            'observed_at_utc': NOW.isoformat()}
 
 
 @pytest.mark.parametrize('vendor', ['claude', 'codex', 'google'])
@@ -103,8 +105,6 @@ def test_reader_failure_queues(error):
 @pytest.mark.parametrize('data,reason', [
     (None, 'reading_unavailable'), ([], 'reading_unavailable'),
     (reading('claude'), 'vendor_mismatch'),
-    ({**reading(), 'stale': True}, 'reading_unavailable'),
-    ({**reading(), 'measurement': 'unavailable'}, 'reading_unavailable'),
 ])
 def test_bad_reading(data, reason):
     assert window.decide('codex', now=NOW, reader=lambda v: data)['reason'] == reason
@@ -120,16 +120,95 @@ def test_block_and_timezones():
     assert window.decide('codex', now=NOW, reader=lambda v: data)['decision'] == 'start'
 
 
-def test_reader_command_and_json(monkeypatch):
+@pytest.mark.parametrize('vendor', ['codex', 'claude'])
+def test_reader_command_and_json(monkeypatch, vendor):
     calls = []
     def run(command, **kwargs):
         calls.append((command, kwargs))
-        return subprocess.CompletedProcess(command, 0, json.dumps(reading()), '')
+        return subprocess.CompletedProcess(command, 0, json.dumps(reading(vendor)), '')
     monkeypatch.setattr(window.subprocess, 'run', run)
-    assert window.read_limits('codex') == reading()
+    assert window.read_limits(vendor) == reading(vendor)
     command, options = calls[0]
-    assert command == ['pwsh', '-NoProfile', '-File', str(window.LIMITS_SCRIPT), '-Vendor', 'codex', '-Json']
+    assert command == ['pwsh', '-NoProfile', '-File', str(window.LIMITS_SCRIPT), '-Vendor', vendor, '-Json', '-Weekly']
     assert options == dict(check=True, capture_output=True, text=True, timeout=60)
+
+
+@pytest.mark.parametrize('running', [False, True])
+@pytest.mark.parametrize('value', [None, '', 'bad', 123, '2026-12-16T11:00:00',
+                                   '2026-12-16T09:59:59.9999999+00:00'])
+def test_stale_or_unparseable_observation_queues(value, running):
+    data = {**reading(), 'observed_at_utc': value}
+    assert window.decide('codex', now=NOW, running=running, reader=lambda v: data) == {
+        'vendor': 'codex', 'decision': 'queued', 'reason': 'stale_reading'}
+
+
+@pytest.mark.parametrize('running', [False, True])
+def test_missing_observation_queues(running):
+    data = reading()
+    del data['observed_at_utc']
+    assert window.decide('codex', now=NOW, running=running,
+                         reader=lambda v: data)['reason'] == 'stale_reading'
+
+
+@pytest.mark.parametrize('observed', ['2026-12-16T10:00:00.0000000+00:00',
+                                      '2026-12-16T05:00:00-05:00',
+                                      '2026-12-16T11:59:59Z'])
+def test_observation_at_most_two_hours_old(observed):
+    data = {**reading(), 'observed_at_utc': observed}
+    assert window.decide('codex', now=NOW, reader=lambda v: data)['decision'] == 'start'
+
+
+@pytest.fixture
+def real_cli_record():
+    # CLI's Claude record layout, including PowerShell's seven fractional digits.
+    return json.loads('''{"vendor":"claude","blocked":false,"reason":null,
+        "used_percent":67.0,"left_percent":33.0,"usage":"67% used / 33% left",
+        "resets_at_utc":"2026-12-16T13:00:00.0000000+00:00","session_percent":8.0,
+        "observed_at_utc":"2026-12-16T11:59:00.1234567+00:00"}''')
+
+
+def test_real_cli_record(real_cli_record):
+    assert window.decide('claude', now=NOW, reader=lambda v: real_cli_record) == {
+        'vendor': 'claude', 'decision': 'start', 'reason': 'spare_allowance'}
+
+
+@pytest.mark.parametrize('weekly_used', [20, None])
+def test_weekly_cli_excludes_newer_session_reading(tmp_path, weekly_used):
+    state = tmp_path / 'state'
+    (state / 'readings').mkdir(parents=True)
+    sessions = tmp_path / 'sessions' / '2026' / '12' / '16'
+    sessions.mkdir(parents=True)
+    now = datetime.now(timezone.utc)
+    reset = (now + timedelta(hours=1)).isoformat()
+    observed = now.isoformat()
+    primary = dict(used_percent=60, window_minutes=300,
+                   resets_at=int((now + timedelta(hours=1)).timestamp()))
+    secondary = (dict(used_percent=weekly_used, window_minutes=10080,
+                      resets_at=int((now + timedelta(hours=10)).timestamp()))
+                 if weekly_used is not None else None)
+    row = dict(timestamp=observed, type='event_msg', payload=dict(type='token_count',
+               rate_limits=dict(primary=primary, secondary=secondary)))
+    (sessions / 'rollout.jsonl').write_text(json.dumps(row) + '\n')
+    (state / 'readings' / 'codex-live.json').write_text(json.dumps(dict(
+        used_percent=60, resets_at_utc=reset,
+        observed_at_utc=(now + timedelta(seconds=1)).isoformat())))
+    env = dict(os.environ, DT_MODEL_ROUTER_STATE=str(state),
+               DT_MODEL_ROUTER_CODEX_SESSIONS=str(tmp_path / 'sessions'),
+               DT_MODEL_ROUTER_CLAUDE_CREDENTIALS=str(tmp_path / 'missing-credentials'))
+    env.pop('DT_ROUTER_TEST_FAKE_CLI_ROOT', None)
+    env.pop('DT_MODEL_ROUTER_CODEX_LIVE_COMMAND', None)
+    command = ['pwsh', '-NoProfile', '-File', str(window.LIMITS_SCRIPT), '-Vendor', 'codex', '-Json']
+    default = json.loads(subprocess.run(command, env=env, check=True,
+                         capture_output=True, text=True, timeout=30).stdout)
+    weekly = json.loads(subprocess.run(command + ['-Weekly'], env=env, check=True,
+                        capture_output=True, text=True, timeout=30).stdout)
+    assert default['used_percent'] == 60
+    assert weekly['used_percent'] == weekly_used
+    assert set(default) == set(weekly) == {
+        'vendor', 'blocked', 'reason', 'used_percent', 'left_percent',
+        'usage', 'resets_at_utc', 'observed_at_utc'}
+    assert weekly['observed_at_utc'] == (None if weekly_used is None else
+                                       now.strftime('%Y-%m-%dT%H:%M:%S.%f') + '0+00:00')
 
 
 def test_cli(monkeypatch, capsys):

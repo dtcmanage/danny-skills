@@ -23,7 +23,7 @@ def read_limits(vendor: str) -> dict[str, Any]:
     if vendor == 'google':
         return {'vendor': vendor, 'left_percent': None, 'resets_at_utc': None}
     result = subprocess.run(
-        ['pwsh', '-NoProfile', '-File', str(LIMITS_SCRIPT), '-Vendor', vendor, '-Json'],
+        ['pwsh', '-NoProfile', '-File', str(LIMITS_SCRIPT), '-Vendor', vendor, '-Json', '-Weekly'],
         check=True, capture_output=True, text=True, timeout=60,
     )
     return json.loads(result.stdout)
@@ -56,12 +56,18 @@ def decide(
         return decision('queued', 'reading_unavailable')
     if reading.get('vendor') != vendor:
         return decision('queued', 'vendor_mismatch')
-    if reading.get('stale') or reading.get('measurement') in ('stale', 'unavailable'):
-        return decision('queued', 'reading_unavailable')
     left = reading.get('left_percent')
     if (isinstance(left, bool) or not isinstance(left, (int, float))
             or not math.isfinite(left) or not 0 <= left <= 100):
         return decision('queued', 'allowance_unreadable')
+    try:
+        observed = datetime.fromisoformat(reading.get('observed_at_utc').replace('Z', '+00:00'))
+        if observed.tzinfo is None or observed.utcoffset() is None:
+            raise ValueError('Observation has no timezone')
+    except (AttributeError, TypeError, ValueError):
+        return decision('queued', 'stale_reading')
+    if now - observed > timedelta(hours=2):
+        return decision('queued', 'stale_reading')
     raw_reset = reading.get('resets_at_utc')
     try:
         reset = datetime.fromisoformat(raw_reset.replace('Z', '+00:00'))
