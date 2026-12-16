@@ -391,6 +391,12 @@ The first matching row disposes each hit. Path is relative to `<danny-skills>`; 
 | `<danny-skills>/skills/dt-build/references/context-discipline.md` | * | Coordinator read discipline describes worker brief payloads; it does not authorize native dispatch. |
 | `<danny-skills>/skills/dt-build/scripts/read-coordinator-rulebook.ps1` | * | Reads the canonical worker prompt reference to assemble the coordinator rulebook. |
 | `<danny-skills>/skills/dt-build/scripts/readonly-worker-evidence.ps1` | * | Parses structured CLI evidence to enforce the read-only worker contract. |
+| `<danny-skills>/scripts/model-router/bench/google_transport.py` | doc-subagents.md:53 | Vendor documentation citation explaining the limits of prompt/tool suppression; no dispatch guidance. |
+| `<danny-skills>/scripts/model-router/bench/google_transport.py` | subagent: false | Isolated benchmark judge definition explicitly disables subagents and tools. |
+| `<danny-skills>/scripts/model-router/bench/google_transport.py` | 'subagent_info' | Transport rejects tool or subagent step evidence during benchmark lockdown validation. |
+| `<danny-skills>/scripts/model-router/bench/google_transport.py` | zero tool/subagent steps | Failure diagnostic for benchmark lockdown validation; rejects delegation. |
+| `<danny-skills>/skills/dt-review/tests/run-router-wait-tests.ps1` | agent_alias=$null | Wait-result fixture verifies the fixed review lane refuses to invoke a vendor while routing waits. |
+| `<danny-skills>/skills/dt-review/tests/run-router-wait-tests.ps1` | agent_alias=$alias | Fixed review lane selection fixture exercises populated and null legacy alias fields; no native launch instruction. |
 <!-- dispositions:end -->
 
 ## Grep dispositions: scaffolding

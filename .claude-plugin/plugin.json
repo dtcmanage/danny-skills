@@ -1,6 +1,6 @@
 {
   "name": "danny-skills",
-  "version": "1.4.52",
+  "version": "1.4.53",
   "description": "Personal skill pack. Pipeline: dt-plan -> dt-visualize-plan -> optional dt-prototype -> dt-review -> dt-roadmap -> dt-build, with dt-visualize-design rendering finalized designs. Authoring: dt-tune (approval-gated SKILL.md amendments). Session hygiene: dt-session-audit (autonomous end-of-session capture across CLAUDE.md / MEMORY.md / CONTEXT.md / glossary.md), dt-memory-hygiene (periodic bloat cleanup), dt-handoff (single-use session continuity). Writing: dt-writing-draft and dt-writing-edit (sourced drafting and editing for letters, papers, copy). Visual: dt-image-gen (raster image generation via Codex's built-in gpt-image-2 engine, no API key). Git: start-work (tier-classified branch/worktree setup), git-sync-features, git-merge-feature (trunk-based feature workflow shared with Codex).",
   "author": {
     "name": "Danny Thai",
@@ -26,6 +26,7 @@
   ],
   "metadata": {
     "changelog": [
+      "1.4.53 model router tests: consumer-wiring expects Haiku 5.5 mechanical Claude backup; dispatch-migration dispositions for bench lockdown and review alias fixtures (AI-116)",
       "1.4.52 model router, version policy: per-category roster defaults and static bench leaderboard page (M08), dt-build 2.76.4, dt-image-gen 0.4.20, dt-pipeline 0.2.6, dt-review 1.19.21, dt-writing-draft 0.3.22, dt-writing-edit 0.4.22",
       "1.4.51 dt-build 2.76.3: gate-safe operator fixture skips. model router: dispatch-signal-guard test isolates DT_JOB_DIR so the TMPDIR IO path is tested under a dt-job gate.",
       "1.4.50 dt-build 2.76.2: guard acceptance check records without status under StrictMode.",

@@ -36,7 +36,7 @@ try {
     New-Item -ItemType Directory -Path $state | Out-Null
     $env:DT_MODEL_ROUTER_STATE = $state
     # Hermetic Claude CLI model list: the resolver otherwise reads the installed binary.
-    $env:DT_ROUTER_CLAUDE_SHIPPED_MODELS = 'claude-haiku-4-5-20251001,claude-opus-5-5,claude-sonnet-5,claude-fable-5-1'
+    $env:DT_ROUTER_CLAUDE_SHIPPED_MODELS = 'claude-haiku-4-5-20251001,claude-haiku-5-5,claude-opus-5-5,claude-sonnet-5,claude-fable-5-1'
     $env:DT_MODEL_ROUTER_CODEX_SESSIONS = Join-Path $temp 'empty-sessions'
     New-Item -ItemType Directory -Path $env:DT_MODEL_ROUTER_CODEX_SESSIONS | Out-Null
     Write-Utf8 (Join-Path $state 'last-check.json') (@{ checked_at = (Get-Date).ToString('o') } | ConvertTo-Json)
@@ -122,7 +122,7 @@ $script:RouterDiagnosisHttp = {
         @('routine-coding','gpt-6.1-sol','claude-opus-5-5','medium'),
         @('complex-coding','gpt-6.1-sol','claude-opus-5-5','medium'),
         @('ui-frontend','gpt-6.1-sol','claude-opus-5-5','medium'),
-        @('mechanical','gpt-6-luna','claude-haiku-4-5-20251001','low'),
+        @('mechanical','gpt-6-luna','claude-haiku-5-5','low'),
         @('code-review','gpt-6.1-sol','claude-opus-5-5','medium'),
         @('planning','gpt-6.1-sol','claude-opus-5-5','medium'),
         @('deep-research','gpt-6.1-sol','claude-opus-5-5','medium'),
