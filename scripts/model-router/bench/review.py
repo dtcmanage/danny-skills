@@ -7,6 +7,7 @@ from __future__ import annotations
 import argparse
 from datetime import date, datetime, timezone
 import hashlib
+import importlib.util
 from html import escape
 from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
@@ -20,6 +21,11 @@ from urllib.parse import parse_qs
 
 
 TASKS = Path(__file__).resolve().parent / "tasks"
+# Load the sibling also when this module is loaded by file path (review tests).
+_versions_spec = importlib.util.spec_from_file_location("bench_task_versions", TASKS.parent / "task_versions.py")
+assert _versions_spec and _versions_spec.loader
+_versions = importlib.util.module_from_spec(_versions_spec)
+_versions_spec.loader.exec_module(_versions)
 IGNORED = {"node_modules", "__pycache__", ".pytest_cache"}
 
 
@@ -303,12 +309,21 @@ class Review:
             value = {"schema_version": 1, "task_bank_sha256": current,
                      "dimension_framework": "provisional", "approved": False,
                      "tasks": {task_id: "pending" for task_id in self.ids}}
+        versions = {name: _versions.task_version(folder, bank_files(folder))
+                    for name, (folder, _) in self.loaded.items()}
+        previous_versions = value.get("task_versions", {})
+        if not isinstance(previous_versions, dict):
+            previous_versions = {}
         value["private_task_ids"] = covered_ids
         value["private_bank_warning"] = warning
         choices = value.get("tasks", {})
         if not isinstance(choices, dict):
             choices = {}
-        value["tasks"] = {task_id: choices.get(task_id, "pending") for task_id in self.ids}
+        value["tasks"] = {task_id: choices.get(task_id, "pending")
+                          if previous_versions.get(task_id) == versions[task_id] else "pending"
+                          for task_id in self.ids}
+        value["task_versions"] = versions
+        value["index_version"] = current
         value["approved"] = all(choice == "approved" for choice in value["tasks"].values())
         if value["approved"]:
             value["private_task_ids"] = private_ids
@@ -324,6 +339,12 @@ class Review:
             return False
         if task_id not in self.ids or choice not in {"approved", "needs-change"}:
             raise ValueError("Invalid task or choice")
+        metadata = json.loads((self.loaded[task_id][0] / "task.json").read_text(encoding="utf-8"))
+        if choice == "approved" and _versions.is_draft(metadata):
+            raise ValueError("DRAFT tasks require promotion and golden answers before approval")
+        if (choice == "approved" and metadata.get("source") == "session-log"
+                and not any((self.loaded[task_id][0] / "golden").glob("*"))):
+            raise ValueError("Mined tasks require golden answers or rubrics before approval")
         value["tasks"][task_id] = choice
         value["approved"] = all(v == "approved" for v in value["tasks"].values())
         if value["approved"]:
@@ -339,6 +360,8 @@ class Review:
             task, is_private = self.loaded[task_id]
             metadata = json.loads((task / "task.json").read_text(encoding="utf-8"))
             parts = [f'<section id="{escape(task_id, quote=True)}"><h2>{escape(task_id)}{" (private)" if is_private else ""}</h2>',
+                     '<p>Approval authorizes sending these sanitized fixtures to every participating answer and judging vendor.</p>',
+                     f'<p>Task version: <code>{value["task_versions"][task_id]}</code></p>',
                      f'<p>Category: {escape(str(metadata["category"]))} · Choice: '
                      f'<strong>{escape(value["tasks"][task_id])}</strong></p>']
             paths = [task / "prompt.md"]
@@ -353,6 +376,12 @@ class Review:
                 parts.append(f'<input type="hidden" name="{name}" value="{escape(content, quote=True)}">')
             parts.append('<button name="choice" value="approved">Approve</button> '
                          '<button name="choice" value="needs-change">Needs change</button></fieldset></form></section>')
+            sheet_parts = [part for part in parts if not part.startswith('<input type="hidden"')]
+            sheet = ('<!doctype html><html lang="en"><meta charset="utf-8"><title>Task version review</title>'
+                     + "".join(sheet_parts).replace('<fieldset>', '<fieldset disabled>') + "</html>")
+            sheet_path = self.artifact_path.parent / "tasks" / task_id / f'{value["task_versions"][task_id]}.html'
+            sheet_path.parent.mkdir(parents=True, exist_ok=True)
+            sheet_path.write_text(sheet, encoding="utf-8")
             sections.append("".join(parts))
         status = "Approved" if value["approved"] else "Pending golden review — shadow mode"
         return ('<!doctype html><html lang="en"><meta charset="utf-8">'
