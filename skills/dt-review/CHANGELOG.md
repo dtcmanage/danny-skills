@@ -1,5 +1,7 @@
 # dt-review changelog
 
+- 1.19.20 (2026-12-16): vendor-limits.ps1 gains -Weekly and observed_at_utc (bench spare-allowance gate)
+
 - 1.19.19 (2026-12-13): Preserve Claude router WAIT reason and resume deadlines before model/effort consumption or numbered-state changes; add isolated wait and successful fixed-lane invocation regressions.
 
 - 1.19.18 (2026-12-13): Fix shared Claude shipped-model discovery for adjacent IDs, version its parser cache, and use Haiku 5.5 for the fast Claude backup and mechanical escalation rung (AI-32).
