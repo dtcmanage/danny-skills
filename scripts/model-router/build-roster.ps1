@@ -46,13 +46,24 @@ function Build-RouterCategoryProposal {
         $errors = @(Test-RouterRoster $proposed)
         foreach ($category in $proposed.categories.PSObject.Properties) {
             if ($category.Name -eq 'image-generation' -or $category.Name -cnotin @(Get-RouterDispatchCategories)) { continue }
+            foreach ($slot in @('first','backup')) {
+                if (Test-RouterProposalFrontier $category.Value.$slot) { $errors += 'ROSTER_FRONTIER: category frontier proposal' }
+            }
             $errors += @((Get-RouterCategorySlots -Roster $proposed -Category $category.Name).errors)
         }
         if ($errors.Count) { throw "PROPOSAL_INVALID: $($errors -join '; ')" }
         $latest = Read-RouterJsonObject -Path (Join-Path (Get-RouterStateDir) 'roster-proposals/latest.json')
         if ($latest -and $latest.PSObject.Properties['proposal']) {
             $pending = Read-RouterJsonObject -Path $latest.proposal
-            if ($pending -and -not $pending.approved) { throw 'PROPOSAL_PENDING: review the existing proposal first.' }
+            if ($pending) {
+                $pendingContent = $pending | ConvertTo-Json -Depth 40 | ConvertFrom-Json -Depth 40
+                $currentContent = $current | ConvertTo-Json -Depth 40 | ConvertFrom-Json -Depth 40
+                foreach ($field in @('approved','approved_at')) {
+                    $pendingContent.PSObject.Properties.Remove($field)
+                    $currentContent.PSObject.Properties.Remove($field)
+                }
+            }
+            if ($pending -and -not $pending.approved -and (ConvertTo-Json $pendingContent -Depth 40 -Compress) -cne (ConvertTo-Json $currentContent -Depth 40 -Compress)) { throw 'PROPOSAL_PENDING: review the existing proposal first.' }
         }
         $proposed.approved=$false; $proposed.approved_at=$null
         $proposed.generated_at=$Now.ToString('o')

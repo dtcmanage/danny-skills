@@ -38,11 +38,11 @@ def render_page(ledger: list[dict[str, Any]], rankings: list[dict[str, Any]],
                 pick = board.get(key)
                 marks.append(title + ': ' + e(f"{pick['model']} ({pick.get('effort')})" if pick else 'unavailable'))
             stamps = []
-            for record in ledger:
-                if record.get('category') != board['category']:
+            for record in (gauntlet or {}).get('queue', []):
+                if record.get('task', {}).get('category') != board['category']:
                     continue
                 try:
-                    parsed = datetime.fromisoformat(record['at_utc'])
+                    parsed = datetime.fromisoformat(record['last_run'])
                     stamps.append(parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc))
                 except (KeyError, TypeError, ValueError):
                     continue
@@ -99,7 +99,7 @@ def main() -> None:
     for name in ('ledger', 'ranking', 'community', 'output'):
         parser.add_argument('--' + name, required=True, type=Path)
     parser.add_argument('--overall', type=Path)
-    parser.add_argument('--gauntlet', type=Path, help='Saved M05 report.json with stale_standings')
+    parser.add_argument('--gauntlet', type=Path, help='Saved M05 queue state (queue last_run) or report.json (stale_standings)')
     args = parser.parse_args()
     ranking = json.loads(args.ranking.read_text())
     if isinstance(ranking, dict):

@@ -129,11 +129,17 @@ function Get-RouterCategorySlots {
     $effective = Get-RouterEffectiveSlots -Entry $entry -Category $Category
     $entry.PSObject.Properties.Remove('category_overrides')
     $entry.PSObject.Properties.Remove('tie_evidence')
+    $shapeErrors = @()
+    $replaced = $false
     foreach ($slot in @('first','backup')) {
         $entry.$slot = $effective.$slot
         $entry."${slot}_vendor" = $effective."${slot}_vendor"
         $pick = $Roster.categories.$Category
         if ($pick.PSObject.Properties[$slot] -and $pick.$slot -and $pick.PSObject.Properties["${slot}_effort"]) {
+            if ($pick.$slot -isnot [string]) { $shapeErrors += 'ROSTER_MODEL_VENDOR: category model must be a string'; continue }
+            if ($pick."${slot}_effort" -isnot [string]) { $shapeErrors += 'ROSTER_EFFORT: category effort must be a string'; continue }
+            if (Test-RouterFrontierModel -Model $pick.$slot) { $shapeErrors += 'ROSTER_FRONTIER: category frontier requires an approved request'; continue }
+            $replaced = $true
             $entry.$slot = $pick.$slot
             $generation = Get-RouterModelGeneration -Model $pick.$slot
             $entry."${slot}_vendor" = if ($generation) { if ($generation.vendor -eq 'gpt') { 'codex' } else { $generation.vendor } } else { $null }
@@ -142,8 +148,8 @@ function Get-RouterCategorySlots {
             if ($tiers) { $tiers.Value.standard = $pick."${slot}_effort" }
         }
     }
-    $errors = @(Test-RouterRoster -Roster $candidate | Where-Object { $_ -notlike 'ROSTER_MODEL_CAP:*' })
-    return [pscustomobject]@{entry=$entry;errors=$errors}
+    $errors = @($shapeErrors) + @(Test-RouterRoster -Roster $candidate | Where-Object { $_ -notlike 'ROSTER_MODEL_CAP:*' })
+    return [pscustomobject]@{entry=$entry;errors=$errors;replaced=$replaced}
 }
 
 function Resolve-RouterRosterPick {
@@ -163,7 +169,7 @@ function Resolve-RouterRosterPick {
             $validated = Get-RouterCategorySlots -Roster $Read.roster -Category $Category
             $categoryErrors = @($validated.errors)
             if (-not $categoryErrors.Count) {
-                $categoryUsed = $true
+                $categoryUsed = $validated.replaced
                 $first = [pscustomobject]@{model=$validated.entry.first;vendor=$validated.entry.first_vendor;effort=(Get-RouterTierEffort $validated.entry first $Difficulty)}
                 $backup = [pscustomobject]@{model=$validated.entry.backup;vendor=$validated.entry.backup_vendor;effort=(Get-RouterTierEffort $validated.entry backup $Difficulty)}
             }

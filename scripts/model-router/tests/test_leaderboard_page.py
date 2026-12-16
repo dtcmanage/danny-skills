@@ -4,6 +4,14 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'bench'))
 from leaderboard_page import render_page
+from gauntlet import build_jobs, answer_queue
+
+
+def saved_queue(category):
+    return answer_queue(build_jobs([dict(model='fixture', vendor='codex', effort='low',
+        last_run='2026-12-15T00:00:00Z')], [category]),
+        [dict(category=category, prompt='fixture', task_id='t1')])
+
 
 
 def test_ledger_age_and_crash_inputs(tmp_path):
@@ -15,8 +23,7 @@ def test_ledger_age_and_crash_inputs(tmp_path):
                 overall=dict(models=[dict(model='overall-only')]))
     assert 'href="#model-1"' in target.read_text()
     assert 'Data age: unknown' in target.read_text()
-    render_page([dict(category='writing', at_utc='2026-12-15T00:00:00Z')],
-                [board], {}, target, now=now)
+    render_page([], [board], {}, target, now=now, gauntlet=dict(queue=saved_queue('writing')))
     assert 'Data age: 1 days' in target.read_text()
 
 
@@ -62,8 +69,8 @@ def test_structured_views_and_ledger_age(tmp_path):
     board = dict(category='coding', first=dict(model='b', effort='high'),
                  second=dict(model='a', effort='low'), models=[a, b])
     target = tmp_path / 'page.html'
-    render_page([dict(category='coding', at_utc='2026-12-15T00:00:00Z')],
-                [board], {}, target, overall=dict(models=[dict(a, score=10), dict(b, score=1)]),
+    render_page([],
+                [board], {}, target, gauntlet=dict(queue=saved_queue('coding')), overall=dict(models=[dict(a, score=10), dict(b, score=1)]),
                 now=datetime(2026, 12, 16, tzinfo=timezone.utc))
     soup = BeautifulSoup(target.read_text(), 'html.parser')
     assert [t.text for t in soup.select('[role=tab]')] == ['Overall', 'coding', 'Speed', 'Token use', 'Class tag']

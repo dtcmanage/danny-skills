@@ -9,7 +9,7 @@ function Assert-RouterOwner { param($Action) }
 function Send-RouterAlerts { param($Alerts) }
 function Sync-RouterProposalItems { param($StateDir) }
 $prior=$env:DT_MODEL_ROUTER_STATE
-$temp=Join-Path $HOME ('.cache/bench-lb-20261216/M08-fix1b/category-defaults-' + [guid]::NewGuid().ToString('N'))
+$temp=Join-Path $HOME ('.cache/bench-lb-20261216/M08-fix2/category-defaults-' + [guid]::NewGuid().ToString('N'))
 [IO.Directory]::CreateDirectory($temp) | Out-Null
 $env:DT_MODEL_ROUTER_STATE=$temp
 $script:blocked=''
@@ -42,7 +42,47 @@ try {
         $r=[pscustomobject]@{roster=$copy;validation_error=$null;alerts=@();source='fixture'}
         Resolve-RouterRosterPick -Read $r -Category $Category -Catalog $catalog -SkipClaudeShippedCheck $true @Options
     }
+    foreach ($options in @(@{IsProtected=$true},@{Lane='claude'},@{Difficulty='hard'},@{})) {
+        foreach ($block in @('','codex','claude')) {
+            $script:blocked=$block
+            . (Join-Path $base 'scripts/model-router/resolve-model.ps1')
+            function Get-RouterVendorBlocked { param($Vendor) return $Vendor -eq $script:blocked }
+            function Test-RouterCodexSelectable { param($ParsedCatalog,$Model) return $true }
+            function Get-RouterCachedWeeklyUsage { param($Vendor) return $null }
+            function Get-RouterCodexUsage { return [pscustomobject]@{used_percent=100;resets_at_utc=$null} }
+            $a=Resolve-RouterRosterPick -Read $read -Category routine-coding -Catalog $catalog -SkipClaudeShippedCheck $true @options
+            . (Join-Path $PSScriptRoot '../resolve-model.ps1')
+            function Get-RouterVendorBlocked { param($Vendor) return $Vendor -eq $script:blocked }
+            function Test-RouterCodexSelectable { param($ParsedCatalog,$Model) return $true }
+            function Get-RouterCachedWeeklyUsage { param($Vendor) return $null }
+            function Get-RouterCodexUsage { return [pscustomobject]@{used_percent=100;resets_at_utc=$null} }
+            $b=Resolve-RouterRosterPick -Read $read -Category routine-coding -Catalog $catalog -SkipClaudeShippedCheck $true @options
+            Assert (($a | ConvertTo-Json -Depth 40) -ceq ($b | ConvertTo-Json -Depth 40)) 'baseline option matrix'
+        }
+    }
+    function Send-RouterAlerts { param($Alerts) }
+    function Sync-RouterProposalItems { param($StateDir) }
+    function Assert-RouterOwner { param($Action) }
+    $script:blocked=''
+    $copy=$roster | ConvertTo-Json -Depth 40 | ConvertFrom-Json -Depth 40
+    $copy | Add-Member categories ([pscustomobject]@{'not-a-dispatch'=@{first='gpt-6.2-astra';first_effort='high'}})
+    $r=[pscustomobject]@{roster=$copy;validation_error=$null;alerts=@();source='fixture'}
+    $p=Resolve-RouterRosterPick -Read $r -Category routine-coding -Catalog $catalog -SkipClaudeShippedCheck $true
+    Assert ($p.model -eq $before.model -and ($p.alerts | ConvertTo-Json) -ceq ($before.alerts | ConvertTo-Json)) 'non-dispatch roster key ignored'
     $valid=@{first='gpt-6-luna';first_effort='low';backup='claude-opus-5-5';backup_effort='low'}
+    foreach ($model in @('gpt-6.2-astra','gpt-6.3-astra', @('gpt-6-luna'))) {
+        $p=Probe routine-coding @{first=$model;first_effort='high'}
+        Assert ($p.model -eq $before.model -and $p.alerts.Count -gt 0) 'frontier or array model refused'
+    }
+    $p=Probe routine-coding @{first='gpt-6-luna';first_effort=@('low')}
+    Assert ($p.model -eq $before.model -and $p.alerts.Count -gt 0) 'array effort refused'
+    $roster.jobs.coder | Add-Member tie_evidence ([pscustomobject]@{approved_at='fixture'})
+    function Get-RouterTieEvidenceError { param($Entry,$Evidence) return 'fixture-invalid' }
+    $p=Probe routine-coding @{}
+    Assert ($p.alerts -contains 'roster-tie-invalid:coder') 'empty category retains job tie evidence'
+    $p=Probe routine-coding $valid
+    Assert ($p.alerts -notcontains 'roster-tie-invalid:coder') 'category replacement skips job tie evidence'
+    $roster.jobs.coder.PSObject.Properties.Remove('tie_evidence')
     $p=Probe mechanical $valid @{IsProtected=$true}
     Assert ($p.model -eq $roster.jobs.coder.first) 'protected remap ignores category'
     $p=Probe routine-coding $valid @{Difficulty='hard'}
@@ -107,6 +147,13 @@ try {
     try { Build-RouterCategoryProposal -Ranking @($board) | Out-Null } catch { $pendingRefused=$_.Exception.Message -like 'PROPOSAL_PENDING:*' }
     Assert $pendingRefused 'pending proposal cannot be overwritten'
     Assert (-not $proposal.PSObject.Properties['changes'] -and -not $proposal.PSObject.Properties['status'] -and -not $proposal.PSObject.Properties['approver_role']) 'proposal roster excludes envelope metadata'
+    $proposal.approved=$true; $proposal.approved_at='2026-12-16T00:00:00Z'
+    Write-RouterJsonAtomic $path $proposal
+    $board.first.effort='low'
+    Assert (Build-RouterCategoryProposal -Ranking @($board)).changed 'second proposal after approval succeeds'
+    Write-RouterJsonAtomic $path $roster
+    Remove-Item (Join-Path $temp 'roster-proposals/latest.json') -ErrorAction SilentlyContinue
+    $board.first.effort='high'
     $cliRoot=Join-Path $temp 'cli'
     Copy-Item -LiteralPath $base -Destination $cliRoot -Recurse
     Copy-Item (Join-Path $PSScriptRoot '../resolve-model.ps1') (Join-Path $cliRoot 'scripts/model-router/resolve-model.ps1') -Force
@@ -131,8 +178,8 @@ try {
     $board.first.effort=Get-RouterTierEffort $roster.jobs.coder first
     $board.second.effort=Get-RouterTierEffort $roster.jobs.coder backup
     Assert (-not (Build-RouterCategoryProposal -Ranking @($board)).changed) 'unchanged board has no proposal'
-    Remove-Item (Join-Path $temp 'roster-proposals/latest.json')
-    foreach ($invalid in @('gpt-6-astra','gemini-4-neon-xhigh','claude-opus-5-5')) {
+    Remove-Item (Join-Path $temp 'roster-proposals/latest.json') -ErrorAction SilentlyContinue
+    foreach ($invalid in @('gpt-6.2-astra','gpt-6.3-astra','gpt-6-astra','gemini-4-neon-xhigh','claude-opus-5-5')) {
         $board.first.model=$invalid
         $refused=$false
         try { Build-RouterCategoryProposal -Ranking @($board) | Out-Null } catch { $refused=$_.Exception.Message -like 'PROPOSAL_INVALID:*' }
