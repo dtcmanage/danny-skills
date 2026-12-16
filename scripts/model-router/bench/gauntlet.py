@@ -1,4 +1,5 @@
-"""Durable spare-window gauntlet queue. State is explicit; no implicit live run."""
+"""Durable spare-window gauntlet queue. State is explicit; no implicit live run.
+Real CLI calls use Invoke-BenchCli's own temp dir; request temp_dir is for fakes."""
 from __future__ import annotations
 
 import argparse
@@ -12,7 +13,7 @@ import tempfile
 import time
 from uuid import uuid4
 
-from bench_engine import grade_answer
+from bench_engine import grade_answer, judge_score
 from bench_ledger import append_per_call, per_call_record
 from google_transport import call as google_call
 from judge_panel import JudgePanel
@@ -23,17 +24,27 @@ VENDORS = ('claude', 'codex', 'google')
 
 def stale(last_run, now):
     """Missing or six-week-old standings need a freshness marker."""
-    return not last_run or now - datetime.fromisoformat(last_run) >= timedelta(weeks=6)
+    if not last_run:
+        return True
+    stamp = datetime.fromisoformat(last_run)
+    return now - (stamp if stamp.tzinfo else stamp.replace(tzinfo=timezone.utc)) >= timedelta(weeks=6)
 
 
 def build_jobs(models, categories):
-    """Each category uses one main effort; arrivals get separate small probes."""
+    """Best category is highest category_scores value, ties in plan order.
+
+    category_scores is the model's existing measured category data. Without it,
+    use the first category in plan order. Probe three tasks once per effort.
+    """
     jobs = []
     for model in models:
         for category in categories:
-            for effort in [model['effort']] + (model.get('probe_efforts', []) if model.get('arrival') else []):
-                jobs.append({**model, 'category': category, 'effort': effort,
-                             'probe': effort != model['effort']})
+            jobs.append({**model, 'category': category, 'probe': False})
+        if model.get('arrival') and categories:
+            scores = model.get('category_scores', {})
+            best = max(categories, key=lambda c: scores.get(c, float('-inf')))
+            for effort in model.get('probe_efforts', []):
+                jobs.append({**model, 'category': best, 'effort': effort, 'probe': True})
     return sorted(jobs, key=lambda j: (not j.get('arrival', False), j.get('last_run') or '',
                                       j['model'], j['category'], j['probe']))
 
@@ -43,9 +54,9 @@ def answer_queue(jobs, tasks):
     for job in jobs:
         selected = [t for t in tasks if t['category'] == job['category']]
         if job['probe']:
-            selected = selected[:1]
+            selected = selected[:3]
         for task in selected:
-            for rep in range(1, 4):
+            for rep in (range(1, 2) if job['probe'] else range(1, 4)):
                 queue.append({'model': job['model'], 'vendor': job['vendor'], 'effort': job['effort'],
                               'purpose': 'answer', 'prompt': task['prompt'], 'task': task,
                               'rep': rep, 'attempt': 1, 'probe': job['probe'],
@@ -72,11 +83,19 @@ class Runner:
     """One process owns the queue; up to two answer/judge calls per vendor."""
 
     def __init__(self, state, *, dispatch=transport, gate=decide,
-                 clock=lambda: datetime.now(timezone.utc), prices=None):
+                 clock=lambda: datetime.now(timezone.utc), prices=None, model_names=()):
         self.state = Path(state)
         self.dispatch, self.gate, self.clock = dispatch, gate, clock
         self.prices = prices or {}
-        self.panel = JudgePanel(dispatch)
+        self.panel = JudgePanel(dispatch, model_names=tuple(model_names))
+
+    def judge_request(self, vendor, task, answer):
+        """Capture the panel's request, including its configured effort logic."""
+        requests = []
+        panel = JudgePanel(lambda request: requests.append(request) or {'status': 'unknown'},
+                           judges=self.panel.judges, effort=self.panel.effort)
+        panel._score(vendor, task, answer)
+        return requests[0]
 
     def tick(self, queue=None):
         self.state.mkdir(parents=True, exist_ok=True)
@@ -86,7 +105,14 @@ class Runner:
             data['queue'].extend(queue)
             data['queue'].sort(key=lambda i: (i['purpose'] != 'judge',
                                               not i.get('arrival', False), i.get('last_run', '')))
+        self.panel.names += tuple(i['model'] for i in data['queue'])
+        def save(inflight=()):
+            temporary = saved.with_suffix('.tmp')
+            temporary.write_text(json.dumps({**data, 'queue': data['queue'] + list(inflight)}, indent=2))
+            temporary.replace(saved)
+        save()
         pending = data['queue']
+        deferred = []
         stale_models = sorted({i['model'] for i in pending if i.get('stale')})
         run = self.state / 'runs' / uuid4().hex
         run.mkdir(parents=True)
@@ -120,22 +146,25 @@ class Runner:
                     result = {'status': 'unknown', 'failure_category': 'timeout'}
                 except Exception:
                     result = {'status': 'unknown', 'failure_category': 'cli_error'}
+                if not isinstance(result, dict) or (result.get('status') == 'ok' and not isinstance(result.get('answer'), str)):
+                    result = {'status': 'unknown', 'failure_category': 'cli_error', 'detail': 'malformed reply'}
                 if result.get('status') != 'ok':
                     cause = result.get('failure_category')
                     result['failure_category'] = ('rate_limit' if cause in ('quota', 'rate_limit') else
-                                                  'timeout' if cause in ('timeout', 'transport') else 'cli_error')
+                                                  'timeout' if cause in ('timeout', 'transport') else
+                                                  'identity' if cause == 'identity' else 'cli_error')
                 result['duration_ms'] = round((time.perf_counter() - started) * 1000)
                 return result
 
         # Check every vendor even on an empty hourly queue, for stale-reading alerts.
-        for vendor in VENDORS:
-            check(vendor)
+        decisions = {vendor: check(vendor) for vendor in VENDORS}
         with ThreadPoolExecutor(max_workers=6) as pool:
             futures = {}
             while pending or futures:
+                pending.sort(key=lambda i: (i['purpose'] != 'judge', not i.get('arrival', False), i.get('last_run', '')))
                 for item in list(pending):
                     vendor = item['vendor']
-                    if active[vendor] >= 2 or not check(vendor):
+                    if active[vendor] >= 2 or not decisions[vendor]:
                         continue
                     pending.remove(item)
                     active[vendor] += 1
@@ -146,43 +175,58 @@ class Runner:
                 for future in done:
                     item = futures.pop(future)
                     active[item['vendor']] -= 1
-                    result = future.result()
-                    task = item['task']
-                    record = per_call_record({**result, **item, 'task_id': task['id'],
-                                              'task_version': task.get('version')}, self.prices)
-                    append_per_call(run, record)
-                    records.append(record)
-                    if item['purpose'] == 'judge' and result.get('status') == 'ok':
-                        group = data['judgments'][item['answer_id']]
-                        group['results'][item['vendor']] = result
-                        if len(group['results']) == 2:
-                            panel = JudgePanel(lambda r: group['results'][r['vendor']])
-                            outcomes.append({'answer_id': item['answer_id'],
-                                             'grade': panel.grade(task, group['answer'], group['vendor'])})
-                            del data['judgments'][item['answer_id']]
-                    if result.get('status') != 'ok':
-                        if item['attempt'] < 2:
-                            pending.insert(0, {**item, 'attempt': item['attempt'] + 1})
-                        continue
-                    if item['purpose'] == 'answer':
-                        if task['grader'] in ('rubric', 'judged'):
-                            data['judgments'][item['answer_id']] = {'answer': result['answer'],
-                                                                      'vendor': item['vendor'], 'results': {}}
-                            for vendor in self.panel.select(item['vendor']):
-                                pending.insert(0, {**item, 'vendor': vendor, 'model': self.panel.judges[vendor],
-                                                   'effort': 'xhigh' if vendor == 'google' else 'high',
-                                                   'purpose': 'judge', 'attempt': 1,
-                                                   'prompt': self.panel.prompt(task['rubric'], [result['answer']],
-                                                                              task.get('excerpts', ''), task.get('request', ''))})
-                        else:
-                            outcomes.append({'task_id': task['id'], 'model': item['model'], 'rep': item['rep'],
-                                             'grade': grade_answer(Path(task['path']), result['answer'])})
-                    # Retain in-flight work until its result and follow-on judges are saved.
-                    snapshot = {**data, 'queue': pending + list(futures.values())}
-                    temporary = saved.with_suffix('.tmp')
-                    temporary.write_text(json.dumps(snapshot, indent=2))
-                    temporary.replace(saved)
-        saved.write_text(json.dumps(data, indent=2))
+                    try:
+                        result = future.result()
+                        task = item['task']
+                        if item['purpose'] == 'judge' and result.get('status') == 'ok':
+                            try:
+                                judge_score(task['rubric'], result['answer'])
+                            except (ValueError, KeyError, TypeError):
+                                result = {**result, 'status': 'unknown', 'failure_category': 'cli_error', 'detail': 'malformed judge reply'}
+                        record = per_call_record({**result, **item, 'task_id': task['id'],
+                                                  'task_version': task.get('version')}, self.prices)
+                        append_per_call(run, record)
+                        records.append(record)
+                        if item['purpose'] == 'judge' and result.get('status') == 'ok':
+                            group = data['judgments'][item['answer_id']]
+                            group['results'][item['vendor']] = result
+                            if len(group['results']) == 2:
+                                panel = JudgePanel(lambda r: group['results'][r['vendor']])
+                                outcomes.append({'answer_id': item['answer_id'],
+                                                 'probe': item.get('probe', False), 'grade': panel.grade(task, group['answer'], group['vendor'])})
+                                del data['judgments'][item['answer_id']]
+                        if result.get('status') != 'ok':
+                            if item['purpose'] == 'judge':
+                                deferred.append({**item, 'attempt': item['attempt'] + 1})
+                                data['judgments'][item['answer_id']]['status'] = 'paused'
+                                outcomes.append({'answer_id': item['answer_id'], 'status': 'paused'})
+                            elif item['attempt'] < 2:
+                                pending.insert(0, {**item, 'attempt': item['attempt'] + 1})
+                            continue
+                        if item['purpose'] == 'answer':
+                            if task['grader'] in ('rubric', 'judged'):
+                                data['judgments'][item['answer_id']] = {'answer': result['answer'],
+                                                                          'vendor': item['vendor'], 'results': {}}
+                                for vendor in self.panel.select(item['vendor']):
+                                    pending.insert(0, {**item, 'vendor': vendor, 'model': self.panel.judges[vendor],
+                                                       'effort': self.judge_request(vendor, task, result['answer'])['effort'],
+                                                       'purpose': 'judge', 'attempt': 1,
+                                                       'prompt': self.panel.prompt(task['rubric'], [result['answer']],
+                                                                                  task.get('excerpts', ''), task.get('request', ''))})
+                            else:
+                                outcomes.append({'task_id': task['id'], 'model': item['model'], 'rep': item['rep'],
+                                                 'probe': item.get('probe', False), 'grade': grade_answer(Path(task['path']), result['answer'])})
+                    except Exception as exc:
+                        outcomes.append({'answer_id': item['answer_id'], 'status': 'failed',
+                                         'failure_category': 'cli_error', 'detail': type(exc).__name__ + ': ' + str(exc)})
+                        if item['purpose'] == 'judge':
+                            deferred.append({**item, 'attempt': item['attempt'] + 1})
+                            data['judgments'][item['answer_id']]['status'] = 'paused'
+                    finally:
+                        save(list(futures.values()) + deferred)
+                decisions = {vendor: check(vendor) for vendor in VENDORS}
+        pending.extend(deferred)
+        save()
         report = {'framework_state': 'provisional', 'calls': records, 'queued': len(pending),
                   'alerts': alerts, 'outcomes': outcomes,
                   'stale_standings': stale_models}
@@ -196,13 +240,15 @@ def main():
     parser.add_argument('--plan', type=Path, help='Explicit approved models/categories/tasks JSON')
     args = parser.parse_args()
     queue = None
+    model_names = ()
     if args.plan:
         plan = json.loads(args.plan.read_text())
+        model_names = tuple(m['model'] for m in plan['models'])
         queue = answer_queue(build_jobs(plan['models'], plan['categories']), plan['tasks'])
     args.state.mkdir(parents=True, exist_ok=True)
     with (args.state / 'scheduler.lock').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        Runner(args.state).tick(queue)
+        Runner(args.state, model_names=model_names).tick(queue)
 
 
 if __name__ == '__main__':

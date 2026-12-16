@@ -38,14 +38,14 @@ def test_build_order_and_stale():
     models = [model('fresh', last_run=NOW.isoformat()), model('old', last_run=(NOW-timedelta(weeks=7)).isoformat()),
               model('new', arrival=True, probe_efforts=['medium'])]
     jobs = g.build_jobs(models, ['a', 'b'])
-    assert len(jobs) == 8
-    assert [j['model'] for j in jobs] == ['new'] * 4 + ['old'] * 2 + ['fresh'] * 2
-    assert sum(j['probe'] for j in jobs) == 2
+    assert len(jobs) == 7
+    assert [j['model'] for j in jobs] == ['new'] * 3 + ['old'] * 2 + ['fresh'] * 2
+    assert sum(j['probe'] for j in jobs) == 1
     assert g.stale(models[1]['last_run'], NOW)
     assert not g.stale(models[0]['last_run'], NOW)
     queue = g.answer_queue(jobs, [task('a'), task('b')])
-    assert len(queue) == 24
-    assert len({i['answer_id'] for i in queue}) == 24
+    assert len(queue) == 19
+    assert len({i['answer_id'] for i in queue}) == 19
 
 
 def test_concurrency_judging_and_auto(tmp_path, monkeypatch):
@@ -134,3 +134,146 @@ def test_timer_and_powershell_parse():
     command = "$e=$null; $t=$null; [void][System.Management.Automation.Language.Parser]::ParseFile('" + str(root/'run-gauntlet.ps1').replace("'", "''") + "',[ref]$t,[ref]$e); if($e.Count){exit 1}"
     result = subprocess.run(['pwsh', '-NoProfile', '-Command', command], capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
+
+
+def one(vendor='claude', grader='rubric'):
+    return g.answer_queue(g.build_jobs([model('contender', vendor)], ['a']), [task(grader=grader)])[:1]
+
+
+def test_probe_three_tasks_best_category():
+    m = model('new', arrival=True, probe_efforts=['low', 'medium'], category_scores={'b': .9, 'a': .2})
+    jobs = g.build_jobs([m], ['a', 'b', 'c'])
+    probes = [j for j in jobs if j['probe']]
+    assert len(probes) == 2
+    assert {j['category'] for j in probes} == {'b'}
+    tasks = [{**task('b'), 'id': str(i)} for i in range(5)]
+    queue = g.answer_queue(probes, tasks)
+    assert len(queue) == 6
+    assert Counter(i['task']['id'] for i in queue) == {'0': 2, '1': 2, '2': 2}
+    del m['category_scores']
+    assert {j['category'] for j in g.build_jobs([m], ['c', 'b']) if j['probe']} == {'c'}
+
+
+def test_judge_failure_pauses_and_resumes(tmp_path):
+    def fail(r):
+        return {'status': 'unknown', 'failure_category': 'quota'} if r['purpose'] == 'judge' else reply(r)
+    runner = g.Runner(tmp_path, dispatch=fail, gate=gate)
+    for i in range(3):
+        result = runner.tick(one() if i == 0 else None)
+        assert result['queued'] == 2
+        saved = json.loads((tmp_path/'queue.json').read_text())
+        assert len(saved['judgments']) == 1
+        assert next(iter(saved['judgments'].values()))['status'] == 'paused'
+        assert all(o['status'] == 'paused' for o in result['outcomes'])
+    runner.dispatch = reply
+    result = runner.tick()
+    assert result['queued'] == 0
+    assert result['outcomes'][0]['grade']['status'] == 'ok'
+    assert not json.loads((tmp_path/'queue.json').read_text())['judgments']
+
+
+@pytest.mark.parametrize('vendor', g.VENDORS)
+def test_other_vendor_and_windows(tmp_path, vendor):
+    runner = g.Runner(tmp_path, dispatch=reply, gate=lambda v, **kw: {'decision': 'start' if v == vendor else 'queued', 'reason': 'fixture'})
+    result = runner.tick(one(vendor))
+    assert [c['vendor'] for c in result['calls']] == [vendor]
+    assert result['queued'] == 2
+    saved = json.loads((tmp_path/'queue.json').read_text())
+    assert {i['vendor'] for i in saved['queue']} == set(g.VENDORS) - {vendor}
+    runner.gate = gate
+    result = runner.tick()
+    assert {c['vendor'] for c in result['calls']} == set(g.VENDORS) - {vendor}
+
+
+@pytest.mark.parametrize('failure,expected', [('identity','identity'), ('transport','timeout'), ('quota','rate_limit'), ('timeout','timeout'), ('other','cli_error'), (TimeoutError(),'timeout'), (subprocess.TimeoutExpired('fake',1),'timeout'), (ValueError(),'cli_error')])
+def test_failure_mapping(tmp_path, failure, expected):
+    def dispatch(r):
+        if isinstance(failure, Exception):
+            raise failure
+        return {'status':'unknown', 'failure_category':failure, 'resolved_model':'rerouted'}
+    result = g.Runner(tmp_path, dispatch=dispatch, gate=gate).tick(one())
+    assert all(c['failure_category'] == expected for c in result['calls'])
+    if expected == 'identity':
+        assert all(c['resolved_model'] is None for c in result['calls'])
+
+
+@pytest.mark.parametrize('broken', ['grade', 'ledger', 'malformed'])
+def test_call_errors_durable_queue(tmp_path, monkeypatch, broken):
+    original = g.per_call_record
+    n = 0
+    def record(*a):
+        nonlocal n
+        n += 1
+        if n == 1 and broken == 'ledger':
+            raise ValueError('fixture ledger')
+        return original(*a)
+    monkeypatch.setattr(g, 'per_call_record', record)
+    def grade(*a):
+        if broken == 'grade':
+            raise ValueError('fixture grade')
+        return {'status': 'pass'}
+    monkeypatch.setattr(g, 'grade_answer', grade)
+    def dispatch(r):
+        assert (tmp_path/'queue.json').exists()
+        assert json.loads((tmp_path/'queue.json').read_text())['queue']
+        return {'status':'ok'} if broken == 'malformed' else reply(r)
+    q = one(grader='exact') * 2
+    result = g.Runner(tmp_path, dispatch=dispatch, gate=gate).tick(q)
+    assert result['queued'] == 0
+    assert len(result['calls']) + sum(o.get('status') == 'failed' for o in result['outcomes']) >= 2
+    assert not json.loads((tmp_path/'queue.json').read_text())['queue']
+
+
+def test_gate_once_per_wakeup(tmp_path):
+    counts = Counter()
+    def closed(v, **kw):
+        counts[v] += 1
+        return {'decision': 'queued', 'reason':'fixture'}
+    g.Runner(tmp_path, dispatch=reply, gate=closed).tick(one() * 10)
+    assert counts == dict.fromkeys(g.VENDORS, 1)
+
+
+def test_panel_effort_and_names(tmp_path):
+    runner = g.Runner(tmp_path, dispatch=reply, gate=gate, model_names=('unusualcontender',))
+    runner.panel.judges['google'] = 'custom-low'
+    assert runner.judge_request('google', task(), 'answer')['effort'] == 'low'
+    assert 'unusualcontender' not in runner.panel.prompt({}, ['unusualcontender'])
+
+
+def test_shim_completion():
+    text = Path(g.__file__).with_name('run-gauntlet.ps1').read_text()
+    assert text.index('Complete-BenchDispatch') > text.index('Invoke-BenchDispatchCall')
+    assert '-Response $response' in text
+
+
+def test_naive_stale_boundary():
+    boundary = NOW - timedelta(weeks=6)
+    assert g.stale(boundary.replace(tzinfo=None).isoformat(), NOW)
+    assert not g.stale((boundary + timedelta(microseconds=1)).isoformat(), NOW)
+
+
+def test_tick_order_stale_and_ttft(tmp_path, monkeypatch):
+    monkeypatch.setattr(g, 'grade_answer', lambda *a: {'status':'pass'})
+    seen = []
+    def dispatch(r):
+        seen.append(r['model'])
+        return reply(r)
+    q = []
+    for name, extras in [('fresh', {'last_run': NOW.isoformat()}), ('old', {'last_run': (NOW-timedelta(weeks=7)).isoformat()}), ('never', {}), ('arrival', {'arrival': True})]:
+        q += g.answer_queue(g.build_jobs([model(name, **extras)], ['a']), [task(grader='exact')])[:1]
+    result = g.Runner(tmp_path, dispatch=dispatch, gate=gate).tick(q)
+    assert seen == ['arrival', 'never', 'old', 'fresh']
+    assert set(result['stale_standings']) == {'arrival', 'never', 'old'}
+    assert all(c['time_to_first_token_ms'] is None for c in result['calls'])
+
+
+def test_judges_dispatch_before_answers(tmp_path, monkeypatch):
+    q = one()
+    g.Runner(tmp_path, dispatch=reply, gate=lambda v, **kw: {'decision': 'start' if v == 'claude' else 'queued', 'reason':'fixture'}).tick(q)
+    order = []
+    def dispatch(r):
+        order.append(r['purpose'])
+        return reply(r)
+    monkeypatch.setattr(g, 'grade_answer', lambda *a: {'status':'pass'})
+    g.Runner(tmp_path, dispatch=dispatch, gate=gate).tick(one('codex', 'exact'))
+    assert order[:2] == ['judge', 'judge']
