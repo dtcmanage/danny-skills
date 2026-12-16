@@ -15,6 +15,16 @@ This checks behavior and computed layout rules, not pixel appearance in Chromium
 CT202 (ai-workspace, Linux) owns benchmark/research execution, approvals and reporting;
 Windows and Mac are read-only observers of the published roster.
 
+The spare-window gauntlet uses only Claude and Codex judges, excluding the answering
+vendor. Claude and Codex rubric answers therefore carry `single_judge: true` in
+grades, per-call judge records and ranking rows. Google contenders run only automatic
+graders until an allowance reader exists. Calibration is suspended because anchors
+would require own-vendor judging; gauntlet grades remain advisory by design.
+On resume, saved judgments adopt this panel and already-satisfied results are graded
+without another call. Completed anchors and unsupported Google rubric work are removed
+from both saved judgments and their queue entries. Historical comparison-ledger
+two-judge rules below apply to comparisons, not gauntlet pass/fail ranking rows.
+
 Quota guard refusals halt the comparison with `status: deferred` in the bench ledger,
 including the blocked vendor and `resume_after_utc`. If no reset is known, that time
 is a one-hour recheck (`resume_after_source: recheck`), not permission to bypass the guard.

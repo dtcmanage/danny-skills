@@ -2,8 +2,9 @@
 
 rank_category takes M01 answer/judge calls, explicit contenders {model, effort,
 vendor}, tasks {task_id, task_version}, and grading rows keyed by those identities
-plus rep (1..3). A grading row has grader_pass (bool), or exactly two
-calibrated_scores and rubric_threshold. Missing grading remains unknown. Costs
+plus rep (1..3). Gauntlet rows have grader_pass (bool) and single_judge provenance;
+legacy panel rows require exactly two calibrated_scores and rubric_threshold.
+Missing grading remains unknown. Costs
 include all answer attempts; speed uses the final successful dispatch only.
 Community is the complete M03 import_scores result, preserved in provenance.
 Design: "Rank intervals describe the final category quality" uses all completed
@@ -31,7 +32,7 @@ def rep_key(row: dict[str, Any]) -> tuple[Any, ...]:
 
 
 def rep_pass(grade: dict[str, Any]) -> bool | None:
-    """Return a scored outcome, keeping unavailable evidence unknown."""
+    """Use explicit pass/fail or legacy two-score evidence; missing stays unknown."""
     if type(grade.get('grader_pass')) is bool:
         return grade['grader_pass']
     scores = grade.get('calibrated_scores', [])
@@ -251,5 +252,5 @@ def gauntlet_grades(report: dict[str, Any]) -> list[dict[str, Any]]:
         passed = grade.get('passed') if grade.get('status') == 'ok' else grade['status'] == 'pass'
         if type(passed) is bool:
             rows.append({**{k: call.get(k) for k in ('model', 'effort', 'task_id', 'task_version', 'rep')},
-                         'grader_pass': passed})
+                         'grader_pass': passed, 'single_judge': grade.get('single_judge', False)})
     return rows

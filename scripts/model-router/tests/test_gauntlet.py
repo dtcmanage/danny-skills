@@ -560,3 +560,72 @@ def test_legacy_judge_queue_excludes_google_and_own_vendor(tmp_path):
     assert [c['vendor'] for c in report['calls']] == ['codex']
     assert report['outcomes'][0]['grade']['single_judge'] is True
     assert report['queued'] == 0
+
+
+@pytest.mark.parametrize('vendor', ['claude', 'codex'])
+@pytest.mark.parametrize('score', [0, 1])
+@pytest.mark.parametrize('probe', [False, True])
+def test_resume_grades_satisfied_legacy_judgment(tmp_path, vendor, score, probe):
+    from ranking import gauntlet_grades
+    item = one(vendor)[0]
+    other = ({'claude', 'codex'} - {vendor}).pop()
+    identity = dict(model=item['model'], effort=item['effort'], task_id='a',
+                    task_version='paid-task-version', rep=2)
+    group = {'vendor': vendor, 'answer': 'paid answer', 'task': item['task'],
+             'expected': list(g.VENDORS), 'status': 'paused', 'identity': identity,
+             'results': {other: {'status': 'ok', 'answer': json.dumps({'scores': {'a': score}})},
+                         vendor: reply({})}}
+    # Include a duplicate paid judge, own-vendor and Google work from older queues.
+    saved = {'queue': [{**item, 'purpose': 'judge', 'vendor': v, 'probe': probe}
+                       for v in g.VENDORS], 'stale_since': {},
+             'judgments': {item['answer_id']: group}}
+    (tmp_path / 'queue.json').write_text(json.dumps(saved))
+    def no_dispatch(request):
+        pytest.fail('Satisfied legacy judgment must not spend another call')
+    runner = g.Runner(tmp_path, dispatch=no_dispatch, gate=gate)
+    report = runner.tick()
+    assert report['calls'] == [] and report['queued'] == 0
+    outcome, = report['outcomes']
+    assert outcome['answer_id'] == item['answer_id']
+    assert outcome['identity'] == identity and outcome['probe'] is probe
+    assert outcome['rubric_threshold'] == .5
+    assert outcome['grade']['passed'] is bool(score)
+    assert outcome['grade']['single_judge'] is True
+    assert outcome['grade']['judges'] == {other: score}
+    assert outcome['grade']['advisory'] is True
+    assert gauntlet_grades(report) == ([] if probe else [
+        {**identity, 'grader_pass': bool(score), 'single_judge': True}])
+    persisted = json.loads((tmp_path / 'queue.json').read_text())
+    assert persisted['judgments'] == {} and persisted['queue'] == []
+    assert json.loads(next(tmp_path.glob('runs/*/report.json')).read_text()) == report
+    assert runner.tick()['outcomes'] == []
+
+
+@pytest.mark.parametrize('residue', ['google-rubric', 'google-judged', 'completed-anchor'])
+def test_resume_removes_retired_judgments_and_queue_entries(tmp_path, residue):
+    retired = one()[0]
+    vendor = 'claude' if residue == 'completed-anchor' else 'google'
+    group = {'vendor': vendor, 'answer': 'old answer',
+             'task': task(grader='judged' if residue == 'google-judged' else 'rubric'),
+             'anchor': True, 'status': 'complete' if residue == 'completed-anchor' else 'paused',
+             'expected': list(g.VENDORS), 'results': {v: reply({}) for v in g.VENDORS}}
+    # Keep unrelated legitimate work to prove queue cleanup is selective.
+    live = one('codex')[0]
+    live_group = {'vendor': 'codex', 'answer': 'paid answer', 'task': live['task'],
+                  'expected': list(g.VENDORS), 'results': {}}
+    saved = {'queue': [{**retired, 'purpose': 'judge', 'vendor': v} for v in g.VENDORS]
+                      + [{**live, 'purpose': 'judge', 'vendor': 'claude'}],
+             'stale_since': {}, 'judgments': {retired['answer_id']: group, live['answer_id']: live_group}}
+    (tmp_path / 'queue.json').write_text(json.dumps(saved))
+    runner = g.Runner(tmp_path, dispatch=reply,
+                      gate=lambda v, **kw: {'decision': 'queued', 'reason': 'fixture'})
+    report = runner.tick()
+    assert report['calls'] == [] and report['outcomes'] == [] and report['queued'] == 1
+    persisted = json.loads((tmp_path / 'queue.json').read_text())
+    assert set(persisted['judgments']) == {live['answer_id']}
+    assert [i['answer_id'] for i in persisted['queue']] == [live['answer_id']]
+    runner.gate = gate
+    resumed = runner.tick()
+    assert [c['vendor'] for c in resumed['calls']] == ['claude']
+    assert resumed['outcomes'][0]['answer_id'] == live['answer_id']
+    assert resumed['queued'] == 0

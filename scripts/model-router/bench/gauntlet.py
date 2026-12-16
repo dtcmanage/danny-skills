@@ -118,13 +118,41 @@ class Runner:
                                               not i.get('arrival', False), i.get('last_run', '')))
         if self.allowed_tasks is not None:
             data['queue'] = [i for i in data['queue'] if i['task']['id'] in self.allowed_tasks]
-        # Normalize saved work too: an older queue may contain Google or own-vendor judges.
-        for group in data['judgments'].values():
+        records, outcomes, alerts = [], [], []
+
+        def finish_judgment(answer_id):
+            group = data['judgments'][answer_id]
+            if group.get('status') == 'failed' or not all(v in group['results'] for v in group['expected']):
+                return
+            panel = JudgePanel(lambda r: group['results'][r['vendor']], judges=self.panel.judges)
+            task = group['task']
+            try:
+                grade = panel.grade(task, group['answer'], group['vendor'])
+            except Exception as exc:
+                group['status'] = 'failed'
+                outcomes.append({'answer_id': answer_id, 'status': 'failed',
+                                 'failure_category': 'grading', 'detail': type(exc).__name__ + ': ' + str(exc)})
+            else:
+                outcomes.append({'answer_id': answer_id, 'probe': group.get('probe', False),
+                                 'identity': group.get('identity'),
+                                 'rubric_threshold': task['rubric']['threshold'], 'grade': grade})
+                del data['judgments'][answer_id]
+
+        # Normalize saved work before dispatch, including results already paid for.
+        for answer_id, group in list(data['judgments'].items()):
+            if group.get('status') == 'complete' or not eligible_answer(group['vendor'], group['task']):
+                del data['judgments'][answer_id]
+                continue
+            group.setdefault('probe', any(i.get('probe', False) for i in data['queue']
+                                          if i['answer_id'] == answer_id))
             group['expected'] = self.panel.select(group['vendor'])
+            group['results'] = {v: r for v, r in group['results'].items() if v in group['expected']}
+            finish_judgment(answer_id)
         data['queue'] = [i for i in data['queue'] if (
             eligible_answer(i['vendor'], i['task']) if i['purpose'] == 'answer' else
-            i['vendor'] in self.panel.select(data['judgments'][i['answer_id']]['vendor'])
-            and eligible_answer(data['judgments'][i['answer_id']]['vendor'], i['task']))]
+            i['answer_id'] in data['judgments']
+            and i['vendor'] in data['judgments'][i['answer_id']]['expected']
+            and i['vendor'] not in data['judgments'][i['answer_id']]['results'])]
         self.panel.names += tuple(i['model'] for i in data['queue'])
         def save(inflight=()):
             temporary = saved.with_suffix('.tmp')
@@ -138,7 +166,6 @@ class Runner:
         run.mkdir(parents=True)
         active = {v: 0 for v in VENDORS}
         running = {v: False for v in VENDORS}
-        records, outcomes, alerts = [], [], []
 
         batch_deadline = time.monotonic() + 18 * 3600
 
@@ -221,18 +248,7 @@ class Runner:
                         if item['purpose'] == 'judge' and result.get('status') == 'ok':
                             group = data['judgments'][item['answer_id']]
                             group['results'][item['vendor']] = result
-                            if all(v in group['results'] for v in group['expected']):
-                                panel = JudgePanel(lambda r: group['results'][r['vendor']], judges=self.panel.judges)
-                                try:
-                                    grade = panel.grade(task, group['answer'], group['vendor'])
-                                except Exception as exc:
-                                    group['status'] = 'failed'
-                                    outcomes.append({'answer_id': item['answer_id'], 'status': 'failed',
-                                                     'failure_category': 'grading', 'detail': type(exc).__name__ + ': ' + str(exc)})
-                                else:
-                                    outcomes.append({'answer_id': item['answer_id'],
-                                                     'probe': item.get('probe', False), 'identity': group.get('identity'), 'rubric_threshold': task['rubric']['threshold'], 'grade': grade})
-                                    del data['judgments'][item['answer_id']]
+                            finish_judgment(item['answer_id'])
                         if result.get('status') != 'ok':
                             if item['purpose'] == 'judge':
                                 deferred.append({**item, 'attempt': item['attempt'] + 1})
@@ -245,6 +261,7 @@ class Runner:
                             if task['grader'] in JUDGED_GRADERS:
                                 data['judgments'][item['answer_id']] = {'answer': result['answer'],
                                                                           'vendor': item['vendor'], 'results': {}, 'task': task,
+                                                                          'probe': item.get('probe', False),
                                                                           'identity': {k: record.get(k) for k in ('model', 'effort', 'task_id', 'task_version', 'rep')},
                                                                           'expected': self.panel.select(item['vendor'])}
                                 for vendor in data['judgments'][item['answer_id']]['expected']:

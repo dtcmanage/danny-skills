@@ -223,13 +223,15 @@ def test_protected_speed_holder_and_score_tie_cost():
     assert picks(rows, 'analysis')['first']['model'] == 'b'
 
 
-def test_gauntlet_grade_adapter():
+@pytest.mark.parametrize('single_judge', [False, True])
+def test_gauntlet_grade_adapter(single_judge):
     from ranking import gauntlet_grades, rep_pass
     call = dict(answer_id='answer', role='answer', outcome='ok', model='m', effort='low',
                 task_id='t', task_version='hash', rep=1)
-    report = dict(calls=[call], outcomes=[dict(answer_id='answer', grade=dict(status='ok', passed=True))])
+    report = dict(calls=[call], outcomes=[dict(answer_id='answer', grade=dict(status='ok', passed=True, single_judge=single_judge))])
     rows = gauntlet_grades(report)
-    assert rows == [dict(model='m', effort='low', task_id='t', task_version='hash', rep=1, grader_pass=True)]
+    assert rows == [dict(model='m', effort='low', task_id='t', task_version='hash', rep=1,
+                         grader_pass=True, single_judge=single_judge)]
     assert rep_pass(rows[0]) is True
     report['outcomes'][0]['probe'] = True
     assert gauntlet_grades(report) == []
