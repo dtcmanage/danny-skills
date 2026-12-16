@@ -1,4 +1,7 @@
 {
+  "scripts/model-router/bench/mine_tasks.py": {"consumers": [], "summary_token": "model router"},
+  "scripts/model-router/bench/task_versions.py": {"consumers": [], "summary_token": "model router"},
+  "scripts/model-router/tests/test_task_versions.py": {"consumers": [], "summary_token": "model router"},
   "scripts/model-router/bench/community_scores.py": {"consumers": [], "summary_token": "model router"},
   "scripts/model-router/bench/community-sources.json": {"consumers": [], "summary_token": "model router"},
   "scripts/model-router/tests/test_community_scores.py": {"consumers": [], "summary_token": "model router"},
