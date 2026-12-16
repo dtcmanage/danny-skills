@@ -16,7 +16,7 @@ from uuid import uuid4
 from bench_engine import grade_answer, judge_score
 from bench_ledger import append_per_call, per_call_record
 from google_transport import call as google_call
-from judge_panel import JudgePanel
+from judge_panel import JudgePanel, anchor_indices
 from spare_window import decide
 
 VENDORS = ('claude', 'codex', 'google')
@@ -105,6 +105,11 @@ class Runner:
             data['queue'].extend(queue)
             data['queue'].sort(key=lambda i: (i['purpose'] != 'judge',
                                               not i.get('arrival', False), i.get('last_run', '')))
+        candidates = [i for i in (queue or []) if i['purpose'] == 'answer' and i['task']['grader'] in ('rubric', 'judged')]
+        for category in {i['task']['category'] for i in candidates}:
+            rows = [i for i in candidates if i['task']['category'] == category]
+            for index in anchor_indices([{'id': i['answer_id'], 'vendor': i['vendor']} for i in rows], '0'):
+                rows[index]['anchor'] = True
         self.panel.names += tuple(i['model'] for i in data['queue'])
         def save(inflight=()):
             temporary = saved.with_suffix('.tmp')
@@ -139,6 +144,7 @@ class Runner:
             with tempfile.TemporaryDirectory(prefix='call-', dir=run) as scratch:
                 request = {k: item[k] for k in ('model', 'vendor', 'effort', 'purpose', 'prompt')}
                 request['temp_dir'] = scratch
+                request['completion_lock_dir'] = str(self.state.resolve())
                 started = time.perf_counter()
                 try:
                     result = self.dispatch(request)
@@ -158,6 +164,7 @@ class Runner:
 
         # Check every vendor even on an empty hourly queue, for stale-reading alerts.
         decisions = {vendor: check(vendor) for vendor in VENDORS}
+        gate_error = None
         with ThreadPoolExecutor(max_workers=6) as pool:
             futures = {}
             while pending or futures:
@@ -186,15 +193,26 @@ class Runner:
                         record = per_call_record({**result, **item, 'task_id': task['id'],
                                                   'task_version': task.get('version')}, self.prices)
                         append_per_call(run, record)
+                        record['cli_version'] = result.get('cli_version')
                         records.append(record)
                         if item['purpose'] == 'judge' and result.get('status') == 'ok':
                             group = data['judgments'][item['answer_id']]
                             group['results'][item['vendor']] = result
-                            if len(group['results']) == 2:
+                            if len(group['results']) == len(group.get('expected', self.panel.select(group['vendor']))):
                                 panel = JudgePanel(lambda r: group['results'][r['vendor']])
-                                outcomes.append({'answer_id': item['answer_id'],
-                                                 'probe': item.get('probe', False), 'grade': panel.grade(task, group['answer'], group['vendor'])})
-                                del data['judgments'][item['answer_id']]
+                                try:
+                                    grade = panel.grade(task, group['answer'], group['vendor'])
+                                except Exception as exc:
+                                    group['status'] = 'failed'
+                                    outcomes.append({'answer_id': item['answer_id'], 'status': 'failed',
+                                                     'failure_category': 'grading', 'detail': type(exc).__name__ + ': ' + str(exc)})
+                                else:
+                                    outcomes.append({'answer_id': item['answer_id'],
+                                                     'probe': item.get('probe', False), 'grade': grade})
+                                    if group.get('anchor'):
+                                        group['status'] = 'complete'
+                                    else:
+                                        del data['judgments'][item['answer_id']]
                         if result.get('status') != 'ok':
                             if item['purpose'] == 'judge':
                                 deferred.append({**item, 'attempt': item['attempt'] + 1})
@@ -206,8 +224,10 @@ class Runner:
                         if item['purpose'] == 'answer':
                             if task['grader'] in ('rubric', 'judged'):
                                 data['judgments'][item['answer_id']] = {'answer': result['answer'],
-                                                                          'vendor': item['vendor'], 'results': {}}
-                                for vendor in self.panel.select(item['vendor']):
+                                                                          'vendor': item['vendor'], 'results': {}, 'task': task,
+                                                                          'anchor': item.get('anchor', False),
+                                                                          'expected': list(VENDORS) if item.get('anchor') else self.panel.select(item['vendor'])}
+                                for vendor in data['judgments'][item['answer_id']]['expected']:
                                     pending.insert(0, {**item, 'vendor': vendor, 'model': self.panel.judges[vendor],
                                                        'effort': self.judge_request(vendor, task, result['answer'])['effort'],
                                                        'purpose': 'judge', 'attempt': 1,
@@ -224,13 +244,30 @@ class Runner:
                             data['judgments'][item['answer_id']]['status'] = 'paused'
                     finally:
                         save(list(futures.values()) + deferred)
-                decisions = {vendor: check(vendor) for vendor in VENDORS}
+                if gate_error is None:
+                    try:
+                        decisions = {vendor: check(vendor) for vendor in VENDORS}
+                    except Exception as exc:
+                        gate_error = exc
+                        decisions = dict.fromkeys(VENDORS, False)
         pending.extend(deferred)
         save()
-        report = {'framework_state': 'provisional', 'calls': records, 'queued': len(pending),
+        calibration = {}
+        anchors = [a for a in data['judgments'].values() if a.get('anchor')]
+        for category in {a['task']['category'] for a in anchors}:
+            rows = [a for a in anchors if a['task']['category'] == category]
+            if all(len(a['results']) == 3 for a in rows):
+                replies = iter([a['results'][v] for a in rows for v in self.panel.judges])
+                panel = JudgePanel(lambda r: next(replies))
+                calibrated = panel.calibrate(rows)
+                calibrated['offsets'] = {v: float(x) for v, x in calibrated['offsets'].items()}
+                calibration[category] = calibrated
+        report = {'calibration': calibration, 'framework_state': 'provisional', 'calls': records, 'queued': len(pending),
                   'alerts': alerts, 'outcomes': outcomes,
                   'stale_standings': stale_models}
         (run / 'report.json').write_text(json.dumps(report, indent=2))
+        if gate_error is not None:
+            raise gate_error
         return report
 
 

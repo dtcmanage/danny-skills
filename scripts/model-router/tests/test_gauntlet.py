@@ -67,7 +67,7 @@ def test_concurrency_judging_and_auto(tmp_path, monkeypatch):
     assert maxima == {'claude': 2, 'codex': 2, 'google': 2}
     answers = [r for r in result['calls'] if r['role'] == 'answer']
     judges = [r for r in result['calls'] if r['role'] == 'judge']
-    assert len(answers) == 18 and len(judges) == 18
+    assert len(answers) == 18 and len(judges) == 21
     assert all(r['model'] == g.JudgePanel(reply).judges[r['vendor']] for r in judges)
     assert all(r['task_id'] == 'a' for r in judges)
     assert len(result['outcomes']) == 18
@@ -160,7 +160,7 @@ def test_judge_failure_pauses_and_resumes(tmp_path):
     runner = g.Runner(tmp_path, dispatch=fail, gate=gate)
     for i in range(3):
         result = runner.tick(one() if i == 0 else None)
-        assert result['queued'] == 2
+        assert result['queued'] == 3
         saved = json.loads((tmp_path/'queue.json').read_text())
         assert len(saved['judgments']) == 1
         assert next(iter(saved['judgments'].values()))['status'] == 'paused'
@@ -169,14 +169,14 @@ def test_judge_failure_pauses_and_resumes(tmp_path):
     result = runner.tick()
     assert result['queued'] == 0
     assert result['outcomes'][0]['grade']['status'] == 'ok'
-    assert not json.loads((tmp_path/'queue.json').read_text())['judgments']
+    assert all(a['status'] == 'complete' for a in json.loads((tmp_path/'queue.json').read_text())['judgments'].values())
 
 
 @pytest.mark.parametrize('vendor', g.VENDORS)
 def test_other_vendor_and_windows(tmp_path, vendor):
     runner = g.Runner(tmp_path, dispatch=reply, gate=lambda v, **kw: {'decision': 'start' if v == vendor else 'queued', 'reason': 'fixture'})
     result = runner.tick(one(vendor))
-    assert [c['vendor'] for c in result['calls']] == [vendor]
+    assert [c['vendor'] for c in result['calls']] == [vendor, vendor]
     assert result['queued'] == 2
     saved = json.loads((tmp_path/'queue.json').read_text())
     assert {i['vendor'] for i in saved['queue']} == set(g.VENDORS) - {vendor}
@@ -255,9 +255,12 @@ def test_naive_stale_boundary():
 def test_tick_order_stale_and_ttft(tmp_path, monkeypatch):
     monkeypatch.setattr(g, 'grade_answer', lambda *a: {'status':'pass'})
     seen = []
-    def dispatch(r):
-        seen.append(r['model'])
-        return reply(r)
+    original_submit = g.ThreadPoolExecutor.submit
+    def submit(pool, fn, item):
+        seen.append(item['model'])
+        return original_submit(pool, fn, item)
+    monkeypatch.setattr(g.ThreadPoolExecutor, 'submit', submit)
+    dispatch = reply
     q = []
     for name, extras in [('fresh', {'last_run': NOW.isoformat()}), ('old', {'last_run': (NOW-timedelta(weeks=7)).isoformat()}), ('never', {}), ('arrival', {'arrival': True})]:
         q += g.answer_queue(g.build_jobs([model(name, **extras)], ['a']), [task(grader='exact')])[:1]
@@ -271,9 +274,109 @@ def test_judges_dispatch_before_answers(tmp_path, monkeypatch):
     q = one()
     g.Runner(tmp_path, dispatch=reply, gate=lambda v, **kw: {'decision': 'start' if v == 'claude' else 'queued', 'reason':'fixture'}).tick(q)
     order = []
-    def dispatch(r):
-        order.append(r['purpose'])
-        return reply(r)
+    original_submit = g.ThreadPoolExecutor.submit
+    def submit(pool, fn, item):
+        order.append(item['purpose'])
+        return original_submit(pool, fn, item)
+    monkeypatch.setattr(g.ThreadPoolExecutor, 'submit', submit)
+    dispatch = reply
     monkeypatch.setattr(g, 'grade_answer', lambda *a: {'status':'pass'})
     g.Runner(tmp_path, dispatch=dispatch, gate=gate).tick(one('codex', 'exact'))
     assert order[:2] == ['judge', 'judge']
+
+
+def test_plan_saved_before_dispatch(tmp_path):
+    observed = []
+    def dispatch(r):
+        saved = tmp_path / 'queue.json'
+        observed.append(len(json.loads(saved.read_text())['queue']) if saved.exists() else 0)
+        return reply(r)
+    q = one()
+    g.Runner(tmp_path, dispatch=dispatch, gate=gate).tick(q)
+    assert observed[0] == len(q)
+
+
+def test_grading_failure_keeps_results_without_spend(tmp_path, monkeypatch):
+    def fail(*a, **kw):
+        raise ValueError('grading fixture')
+    monkeypatch.setattr(g.JudgePanel, 'grade', fail)
+    runner = g.Runner(tmp_path, dispatch=reply, gate=gate)
+    result = runner.tick(one())
+    assert len([o for o in result['outcomes'] if o.get('failure_category') == 'grading']) == 1
+    groups = json.loads((tmp_path / 'queue.json').read_text())['judgments']
+    assert all(len(a['results']) >= 2 for a in groups.values())
+    assert runner.tick()['calls'] == []
+    assert runner.tick()['outcomes'] == []
+
+
+def test_gate_exception_drains_completed_calls(tmp_path, monkeypatch):
+    monkeypatch.setattr(g, 'grade_answer', lambda *a: {'status': 'pass'})
+    count = 0
+    def broken(v, **kw):
+        nonlocal count
+        count += 1
+        if count > 3:
+            raise RuntimeError('gate fixture')
+        return gate(v, **kw)
+    def dispatch(r):
+        if threading.current_thread().name.endswith('_1'):
+            time.sleep(.05)
+        return reply(r)
+    with pytest.raises(RuntimeError, match='gate fixture'):
+        g.Runner(tmp_path, dispatch=dispatch, gate=broken).tick(one(grader='exact') * 3)
+    saved = json.loads((tmp_path / 'queue.json').read_text())
+    assert len(saved['queue']) == 1
+    report = json.loads(next(tmp_path.glob('runs/*/report.json')).read_text())
+    assert len(report['calls']) == 2
+
+
+def test_calibration_queued_and_versions(tmp_path):
+    def blocked(v, **kw):
+        return {'decision': 'queued', 'reason': 'unreadable'} if v == 'google' else gate(v, **kw)
+    runner = g.Runner(tmp_path, dispatch=lambda r: {**reply(r), 'cli_version': 'fixture-1'}, gate=blocked)
+    first = runner.tick(one())
+    assert first['queued'] == 1
+    assert all(c['cli_version'] == 'fixture-1' for c in first['calls'])
+    runner.gate = gate
+    result = runner.tick()
+    assert result['calibration']['a']['anchor_count'] == 1
+    assert result['calibration']['a']['status'] == 'ok'
+    assert result['calls'][0]['vendor'] == 'google'
+    assert result['calls'][0]['cli_version'] == 'fixture-1'
+
+
+def test_completion_lock_and_timeout():
+    shim = Path(g.__file__).with_name('run-gauntlet.ps1').read_text()
+    assert '[IO.FileShare]::None' in shim
+    assert 'finally { $completionLock.Dispose() }' in shim
+    assert 'TimeoutStartSec=' in Path(g.__file__).with_name('systemd').joinpath('bench-gauntlet.service').read_text()
+
+
+def test_completion_lock_serializes_processes(tmp_path):
+    shim = Path(g.__file__).with_name('run-gauntlet.ps1').read_text()
+    block = shim[shim.index('    $lockPath ='):shim.index('    exit 0')]
+    # Execute only the lock/completion block with a fake completion writer.
+    script = tmp_path / 'lock-fixture.ps1'
+    script.write_text('''param($Root, $Vendor)
+$ErrorActionPreference = 'Stop'
+$request = @{ completion_lock_dir = $Root }
+$response = @{}
+function Complete-BenchDispatch {
+    param($Request, $Response, $Limits, $Diagnosis)
+    $path = Join-Path $Root 'blocks.json'
+    $data = if (Test-Path $path) { Get-Content $path -Raw | ConvertFrom-Json -AsHashtable } else { @{} }
+    Start-Sleep -Milliseconds 200
+    $data[$Vendor] = $true
+    $data | ConvertTo-Json | Set-Content $path
+}
+''' + block)
+    outputs = [tmp_path / f'{v}.out' for v in ('claude', 'codex')]
+    handles = [p.open('w') for p in outputs]
+    try:
+        processes = [subprocess.Popen(['pwsh', '-NoProfile', '-File', str(script), str(tmp_path), v],
+                                      stdout=h, stderr=h) for v, h in zip(('claude', 'codex'), handles)]
+        assert [p.wait(timeout=20) for p in processes] == [0, 0]
+    finally:
+        for h in handles:
+            h.close()
+    assert json.loads((tmp_path / 'blocks.json').read_text()) == {'claude': True, 'codex': True}

@@ -2,6 +2,8 @@
 Description=Spare-allowance benchmark queue (measuring)
 [Service]
 Type=oneshot
+# One batch drains the gate-controlled 18-hour window; allow 1 hour for final calls and state writes.
+TimeoutStartSec=19h
 WorkingDirectory=%h/Claude/_Claude-Workspace/Skill Creation/danny-skills
 EnvironmentFile=%h/.config/bench-gauntlet.env
 ExecStart=/usr/bin/pwsh -NoProfile -File "scripts/model-router/bench/run-gauntlet.ps1" -StateDir ${BENCH_STATE}
