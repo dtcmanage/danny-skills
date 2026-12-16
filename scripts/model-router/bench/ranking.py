@@ -6,6 +6,9 @@ plus rep (1..3). A grading row has grader_pass (bool), or exactly two
 calibrated_scores and rubric_threshold. Missing grading remains unknown. Costs
 include all answer attempts; speed uses the final successful dispatch only.
 Community is the complete M03 import_scores result, preserved in provenance.
+Design: "Rank intervals describe the final category quality" uses all completed
+model tasks/reps; "Only tasks with completed reps for both compared contenders
+enter paired comparisons" restricts paired comparisons and paired bootstrap only.
 """
 from __future__ import annotations
 
@@ -83,10 +86,8 @@ def pareto_frontier(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
 def picks(rows: list[dict[str, Any]], category: str,
           holder: tuple[str, str | None] | None = None) -> dict[str, Any]:
     """Pick eligible defaults, retaining the holder on equal selection scores."""
-    metrics = [normalized([r[k] for r in rows], invert=invert) for k, invert in
-               [('quality', False), ('usd_per_passed', True), ('median_duration_ms', True)]]
-    for i, row in enumerate(rows):
-        row['default_score'] = sum(w * metric[i] for w, metric in zip((.6, .25, .15), metrics))
+    for row in rows:
+        row['default_score'] = None
     eligible = [r for r in rows if r['eligible'] and r['quality_rank'] is not None]
     if not eligible:
         return dict(first=None, second=None, second_below_top_quality_rank=False)
@@ -95,10 +96,18 @@ def picks(rows: list[dict[str, Any]], category: str,
     def choose(pool: list[dict[str, Any]]) -> dict[str, Any]:
         top = min(r['quality_rank'] for r in pool)
         pool = [r for r in pool if r['quality_rank'] == top]
+        metrics = [normalized([r[k] for r in pool], invert=invert) for k, invert in
+                   [('quality', False), ('usd_per_passed', True), ('median_duration_ms', True)]]
+        scores = [sum(w * metric[i] for w, metric in zip((.6, .25, .15), metrics))
+                  for i in range(len(pool))]
+        for row, score in zip(pool, scores):
+            if row['default_score'] is None:
+                row['default_score'] = score
+        pool_scores = {identity(row): round(score, 9) for row, score in zip(pool, scores)}
         if category in PROTECTED:
             return min(pool, key=lambda r: (cost(r), speed(r), identity(r) != holder, r['model']))
         frontier = pareto_frontier(pool)
-        return min(frontier or pool, key=lambda r: (-r['default_score'], identity(r) != holder, cost(r), r['model']))
+        return min(frontier or pool, key=lambda r: (-pool_scores[identity(r)], identity(r) != holder, cost(r), r['model']))
     first = choose(eligible)
     others = [r for r in eligible if r['vendor'] != first['vendor']]
     second = choose(others) if others else None
@@ -116,8 +125,8 @@ def rank_category(category: str, contenders: list[dict[str, Any]], tasks: list[d
     """Compute JSON-safe category standings and paired hierarchical bootstrap CIs.
 
     Task sampling is shared for each pair; reps resample within each sampled task.
-    Per-model intervals use tasks completed by at least one other contender (all
-    completed tasks for a sole contender). Paired intervals use the exact pair's
+    Per-model intervals use all of that model's completed tasks.
+    Paired intervals use the exact pair's
     intersection. Unknown reps never enter a bootstrap denominator.
     """
     if samples < 1 or not 0 < confidence < 1 or min(own_weight, community_weight) < 0 or own_weight + community_weight <= 0:
@@ -169,7 +178,7 @@ def rank_category(category: str, contenders: list[dict[str, Any]], tasks: list[d
             quality=blend(own, public_score, own_weight, community_weight) if own is not None else None,
             suite_cost_usd=total, usd_per_passed=total/passed if passed and total is not None else None,
             answer_tokens_per_passed=output/passed if passed and output is not None else None,
-            zero_passes=passed == 0, median_duration_ms=median(durations) if durations else None,
+            cost_unknown=total is None, zero_passes=passed == 0, median_duration_ms=median(durations) if durations else None,
             median_ttft_ms=median(ttft) if ttft else None,
             dispatch_failures=sum(c['outcome'] != 'ok' for c in own_calls),
             retries=sum(c['attempt'] > 1 for c in own_calls)))
@@ -177,7 +186,7 @@ def rank_category(category: str, contenders: list[dict[str, Any]], tasks: list[d
         values = [rng.choice(table[t]) for t in selected for _ in table[t]]
         return mean(values)
     for i, row in enumerate(rows):
-        shared = sorted(t for t in data[i] if len(rows) == 1 or any(t in d for j, d in enumerate(data) if i != j))
+        shared = sorted(data[i])
         boot = [blend(draw(data[i], rng.choices(shared, k=len(shared))), row['community_score'],
                       own_weight, community_weight) for _ in range(samples)] if shared else []
         row['quality_interval'] = interval(boot, confidence)
@@ -217,8 +226,7 @@ def overall_view(categories: list[dict[str, Any]], contenders: list[dict[str, An
     totals = {identity(c): [[], [], []] for c in contenders}
     for category in categories:
         lookup = {identity(r): r for r in category['models']}
-        if not totals or not all(k in lookup and lookup[k]['quality'] is not None and
-                lookup[k]['usd_per_passed'] is not None and lookup[k]['median_duration_ms'] is not None for k in totals):
+        if not totals or not all(k in lookup and lookup[k]['quality'] is not None for k in totals):
             continue
         shared.append(category['category'])
         for index, (metric, invert) in enumerate([('quality', False), ('usd_per_passed', True), ('median_duration_ms', True)]):

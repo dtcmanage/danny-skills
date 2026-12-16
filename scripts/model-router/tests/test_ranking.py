@@ -125,3 +125,87 @@ def test_ninety_percent_boundary_and_empty_evidence():
     empty = rank((args[0], args[1], [], [], args[4]))
     assert empty['first'] is None and empty['second'] is None
     assert all(r['quality'] is None and r['unknown'] == 30 for r in empty['models'])
+
+
+def test_overall_zero_passes_and_missing_speed_still_count():
+    args = fixture(counts=(3, 0))
+    result = rank(args)
+    a, b = result['models']
+    assert b['usd_per_passed_rank'] == b['answer_tokens_per_passed_rank'] == 2
+    assert not b['pareto'] and not b['cost_unknown']
+    b['median_duration_ms'] = None
+    overall = overall_view([result], args[0])
+    assert overall['categories'] == ['analysis']
+    # a gets (1,1,1); b gets (0,0,0), including absent cost/speed.
+    assert [r['score'] for r in overall['models']] == [1, 0]
+
+
+@pytest.mark.parametrize('eligible', [True, False])
+def test_pick_normalization_ignores_low_rank_and_ineligible(eligible):
+    a, b = row('a', 1, 10, 200), row('b', 1, 20, 100, vendor='y')
+    c = row('c', .1, .001, 100, rank=3)
+    c['eligible'] = eligible
+    assert picks([a, b], 'analysis')['first']['model'] == 'a'
+    assert picks([a, b, c], 'analysis')['first']['model'] == 'a'
+    # The singleton other-vendor pool normalizes all metrics to 1.
+    assert picks([a, b, c], 'analysis')['second']['model'] == 'b'
+
+
+def test_holder_keeps_mathematically_equal_float_scores():
+    # Quality spans 0..1, cost/speed span 0..1 (inverted).
+    # a=.6+.15*(2/3)=.7; b=.6*.5+.25+.15=.7.
+    # Their binary float sums differ; the holder must keep the tie.
+    rows = [row('a', 1, 1, 1/3), row('b', .5, 0, 0),
+            row('c', 0, .5, 1)]
+    assert picks(rows, 'analysis', ('a', None))['first']['model'] == 'a'
+
+
+def test_model_interval_uses_own_tasks_while_pairs_use_intersection():
+    args = fixture(counts=(0, 0), tasks=3, public=[
+        dict(model='a', effort=None, category='analysis', community_score=.25)])
+    for g in args[3]:
+        if g['model'] == 'a' and g['task_id'] == '2':
+            g['grader_pass'] = True
+    args[3][:] = [g for g in args[3] if g['model'] == 'a' or g['task_id'] == '0']
+    result = rank(args)
+    a = result['models'][0]
+    # Own=3/9; quality=.6/3+.4*.25=.3. Task resampling spans
+    # all-fail and all-pass samples; fixed community maps bounds to [.1,.7].
+    assert a['quality'] == pytest.approx(.3)
+    assert a['quality_interval'] == pytest.approx([.1, .7])
+    pair = result['paired_comparisons'][0]
+    assert pair['shared_tasks'] == [['0', 1]]
+    assert pair['difference_interval'] == pytest.approx([.1, .1])
+
+
+def test_unknown_price_is_explicit_and_ranks_last():
+    args = fixture()
+    args[2][0]['api_equivalent_usd'] = None
+    a, b = rank(args)['models']
+    assert a['cost_unknown'] and not a['zero_passes']
+    assert a['usd_per_passed'] is None and a['usd_per_passed_rank'] == 2
+    assert not b['cost_unknown']
+
+
+def test_completed_speed_final_attempt_and_all_attempt_costs():
+    args = fixture()
+    args[2][0].update(outcome='error', duration_ms=900, api_equivalent_usd=7)
+    args[2].append(dict(args[2][0], attempt=2, outcome='ok', duration_ms=300,
+                        api_equivalent_usd=3))
+    args[2][1]['duration_ms'] = 200
+    a = rank(args)['models'][0]
+    # Successful durations [300,200,100] -> 200; all answer costs
+    # [7,2,2,3] -> 14, including the failed first attempt.
+    assert a['median_duration_ms'] == 200
+    assert a['suite_cost_usd'] == 14 and a['usd_per_passed'] == pytest.approx(14/3)
+    assert a['dispatch_failures'] == a['retries'] == 1
+
+
+def test_protected_speed_holder_and_score_tie_cost():
+    a, b = row('a', cost=2, speed=200), row('b', cost=2, speed=100)
+    assert picks([a, b], 'code-review', ('a', None))['first']['model'] == 'b'
+    a['median_duration_ms'] = 100
+    assert picks([a, b], 'code-review', ('b', None))['first']['model'] == 'b'
+    rows = [row('a', 1, 1, 1/3), row('b', .5, 0, 0), row('c', 0, .5, 1)]
+    # Equal .7 scores, no holder: b has the lower cost.
+    assert picks(rows, 'analysis')['first']['model'] == 'b'
