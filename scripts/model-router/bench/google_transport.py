@@ -31,6 +31,13 @@ def call(request: dict[str, Any], *, binary: Path | None = None,
         failure_category='environment', root_cause='unverified')
     if request.get('vendor', 'google') != 'google' or request.get('images'):
         return {**result, 'detail': 'Unsupported Antigravity request'}
+    effort = request.get('effort')
+    if 'effort' in request and (not isinstance(effort, str) or effort not in ('low', 'medium', 'high', 'xhigh', 'max')):
+        return {**result, 'detail': 'Unsupported Antigravity request'}
+    suffix = re.search(r'-(low|medium|high|xhigh|max)$', request.get('model', ''))
+    if suffix and effort is not None and effort != suffix[1]:
+        return {**result, 'detail': 'Unsupported Antigravity request'}
+    applied_effort = suffix[1] if suffix else effort
     if not binary.is_file():
         return {**result, 'detail': f'Antigravity CLI not found at {binary}'}
     # doc-subagents.md:53 promises only default prompt/tool suppression;
@@ -38,7 +45,13 @@ def call(request: dict[str, Any], *, binary: Path | None = None,
     # doc-cdisc.md:25 also documents plugin-bundled hooks. Neither establishes
     # suppression of personal hooks. Check paths only; never inspect contents.
     plugins = Path.home() / '.gemini/config/plugins'
-    if (Path.home() / '.gemini/config/hooks.json').exists() or (plugins.is_dir() and next(plugins.iterdir(), None) is not None):
+    try:
+        configured = ((Path.home() / '.gemini/config/hooks.json').exists()
+            or (Path.home() / '.gemini/config/plugins.json').exists()
+            or (plugins.is_dir() and next(plugins.iterdir(), None) is not None))
+    except OSError:
+        configured = True
+    if configured:
         return {**result, 'detail': 'User-level hooks configured; suppression is not documented'}
     env = {k: os.environ[k] for k in ('HOME', 'PATH', 'LANG') if k in os.environ}
     key = str(binary)
@@ -67,7 +80,7 @@ def call(request: dict[str, Any], *, binary: Path | None = None,
             command = [key, '--agent', 'bench-judge', '--sandbox', '--disable-slash-commands',
                 '--settings', str(settings), '--input-format', 'stream-json', '--output-format',
                 'stream-json', '--model', request['model'], '--print-timeout', f'{timeout}s']
-            if request.get('effort'):
+            if effort is not None and not suffix:
                 command.extend(['--effort', request['effort']])
             # init.tools still lists the static tool set: retain both layers and
             # validate actual steps rather than trusting that static declaration.
@@ -135,7 +148,7 @@ def call(request: dict[str, Any], *, binary: Path | None = None,
                     usage = final.get('usage')
                     mapped = {k: usage.get(v) for k, v in dict(input='input_tokens', output='output_tokens', cache_read='cache_read_tokens').items()} if isinstance(usage, dict) else None
                     return {**result, 'status': 'ok', 'answer': final.get('response'), 'usage': mapped,
-                        'provider_usage': usage, 'failure_category': None, 'root_cause': None, 'duration_ms': (time.monotonic() - started) * 1000}
+                        'provider_usage': usage, 'effort': applied_effort, 'failure_category': None, 'root_cause': None, 'duration_ms': (time.monotonic() - started) * 1000}
                 finally:
                     try:
                         os.killpg(proc.pid, signal.SIGKILL)

@@ -39,10 +39,13 @@ class JudgePanel:
 
     def blind(self, answer: str) -> str:
         family = r'(?:claude|codex|gpt|gemini|astra|sol|luna|opus|sonnet|haiku|fable|neon)'
-        answer = re.sub(r'\b' + family + r'[- ]\d[\w.-]*\b', '[model]', answer, flags=re.I)
-        answer = re.sub(r'\b(?:anthropic|openai|google|deepmind)[- ]+' + family + r'\b|\b' + family + r'[- ]+(?:anthropic|openai|google|deepmind)\b', '[model]', answer, flags=re.I)
         for name in sorted(self.names, key=len, reverse=True):
-            answer = re.sub(r'(?<!\w)' + re.escape(name) + r'(?!\w)', '[model]', answer, flags=re.IGNORECASE)
+            pattern = re.escape(name)
+            if name.lower() in ('anthropic', 'openai', 'google', 'deepmind'):
+                pattern = r'(?:' + family + r'[- ]+)?' + pattern + r'(?:[- ]+' + family + r')?'
+            answer = re.sub(r'(?<!\w)' + pattern + r'(?!\w)', '[model]', answer, flags=re.IGNORECASE)
+        answer = re.sub(r'\b' + family + r'(?:[- ]' + family + r')*[- ]\d[\w.-]*\b', '[model]', answer, flags=re.I)
+        answer = re.sub(r'\b(?:anthropic|openai|google|deepmind)[- ]+' + family + r'\b|\b' + family + r'[- ]+(?:anthropic|openai|google|deepmind)\b', '[model]', answer, flags=re.I)
         return answer
 
     def prompt(self, rubric: dict[str, Any], answers: list[str], excerpts: str = '', request: str = '', *, paired: bool = False) -> str:
@@ -65,7 +68,9 @@ class JudgePanel:
         return [self.prompt(rubric, [answers[i] for i in row], request=request, paired=True) + '\nReturn JSON {"preference": "a"|"b"|"no_difference"}; a is ANSWER 0, b is ANSWER 1.' for row in orders], orders
 
     def _score(self, vendor: str, task: dict[str, Any], answer: str, *, rep: int = 1, attempt: int = 1) -> Fraction | None:
-        request = {'model': self.judges[vendor], 'vendor': vendor, 'effort': self.effort,
+        suffix = re.search(r'-(low|medium|high|xhigh|max)$', self.judges[vendor])
+        effort = suffix[1] if suffix else self.effort
+        request = {'model': self.judges[vendor], 'vendor': vendor, 'effort': effort,
                    'purpose': 'judge', 'prompt': self.prompt(task['rubric'], [answer], task.get('excerpts', ''), task.get('request', ''))}
         try:
             result = self.judge_call(request)

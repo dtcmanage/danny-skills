@@ -296,3 +296,71 @@ print(json.dumps({'event':'result','result':{'status':'SUCCESS','response':'OK',
     assert record['api_equivalent_usd'] == pytest.approx(0.000021)
     assert result['provider_usage']['thinking_tokens'] == 3
     assert not list(tmp_path.glob('bench-judge-*'))
+
+
+@pytest.mark.parametrize('name', ['claude-fable-5-1', 'claude-opus-5-5', 'Claude Opus 5.5'])
+def test_chained_family_blinding(name):
+    assert JudgePanel(lambda _: None, model_names=('claude-opus-5-5',)).blind(name) == '[model]'
+
+
+def test_plugin_manifest_fail_closed(tmp_path, monkeypatch):
+    binary = fake_cli(tmp_path, monkeypatch, 'raise RuntimeError("must not launch")\n')
+    manifest = tmp_path / '.gemini/config/plugins.json'
+    manifest.parent.mkdir(parents=True)
+    manifest.touch()
+    result = call({'model': 'fake', 'prompt': 'test'}, binary=binary)
+    assert result['failure_category'] == 'environment'
+    assert 'hooks configured' in result['detail']
+
+
+def test_customization_oserror_fail_closed(tmp_path, monkeypatch):
+    binary = fake_cli(tmp_path, monkeypatch, 'raise RuntimeError("must not launch")\n')
+    original = Path.exists
+    def denied(path):
+        if path.name == 'hooks.json':
+            raise PermissionError('denied')
+        return original(path)
+    monkeypatch.setattr(Path, 'exists', denied)
+    result = call({'model': 'fake', 'prompt': 'test'}, binary=binary)
+    assert result['failure_category'] == 'environment'
+    assert 'hooks configured' in result['detail']
+
+
+@pytest.mark.parametrize('effort', [5, None, '', 'HIGH', 'extreme', [], {}])
+def test_invalid_effort(tmp_path, monkeypatch, effort):
+    binary = fake_cli(tmp_path, monkeypatch, 'raise RuntimeError("must not launch")\n')
+    result = call({'model': 'fake', 'effort': effort}, binary=binary)
+    assert result['detail'] == 'Unsupported Antigravity request'
+
+
+@pytest.mark.parametrize('effort', ['low', 'medium', 'high', 'xhigh', 'max'])
+@pytest.mark.parametrize('suffix', [False, True])
+def test_applied_effort(tmp_path, monkeypatch, effort, suffix):
+    model = 'gemini-4-neon-' + effort if suffix else 'fake'
+    body = ("assert '--effort' not in sys.argv\n" if suffix else
+            "assert sys.argv[sys.argv.index('--effort')+1] == " + repr(effort) + "\n")
+    binary = fake_cli(tmp_path, monkeypatch, body + """sys.stdin.readline()
+print('{"event":"init","init":{"agent":"bench-judge"}}')
+print('{"event":"result","result":{"status":"SUCCESS","response":"OK"}}')
+""")
+    result = call({'model': model, 'effort': effort}, binary=binary)
+    assert result['status'] == 'ok'
+    assert result['effort'] == effort
+
+
+def test_suffix_conflict(tmp_path, monkeypatch):
+    binary = fake_cli(tmp_path, monkeypatch, 'raise RuntimeError("must not launch")\n')
+    result = call({'model': 'gemini-4-neon-xhigh', 'effort': 'high'}, binary=binary)
+    assert result['detail'] == 'Unsupported Antigravity request'
+
+
+def test_default_google_judge_effort_record():
+    seen = []
+    def dispatch(request):
+        seen.append(request)
+        return reply(1)
+    panel = JudgePanel(dispatch)
+    panel._score('google', TASK, '')
+    assert seen[0]['model'] == 'gemini-4-neon-xhigh'
+    assert seen[0]['effort'] == 'xhigh'
+    assert panel.calls[0]['effort'] == 'xhigh'
