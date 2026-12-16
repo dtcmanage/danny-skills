@@ -1,0 +1,84 @@
+{
+  "schema_version": 1,
+  "dimension_framework": "provisional",
+  "score_units": "percentage points, 0-100, higher is better; convert fractional exports before import",
+  "categories": {
+    "analysis": [
+      {
+        "name": "LiveBench",
+        "url": "https://livebench.ai/",
+        "metric": "data_analysis"
+      }
+    ],
+    "code-review": [
+      {
+        "name": "LiveBench",
+        "url": "https://livebench.ai/",
+        "metric": "coding"
+      }
+    ],
+    "complex-coding": [
+      {
+        "name": "SWE-bench Verified",
+        "url": "https://www.swebench.com/",
+        "metric": "resolved_percent"
+      }
+    ],
+    "deep-research": [
+      {
+        "name": "LiveBench",
+        "url": "https://livebench.ai/",
+        "metric": "reasoning"
+      }
+    ],
+    "image-generation": [
+      {
+        "name": "GenEval",
+        "url": "https://github.com/djghosh13/geneval",
+        "metric": "overall_accuracy_percent"
+      }
+    ],
+    "long-form-writing": [
+      {
+        "name": "LiveBench",
+        "url": "https://livebench.ai/",
+        "metric": "language"
+      }
+    ],
+    "math": [
+      {
+        "name": "LiveBench",
+        "url": "https://livebench.ai/",
+        "metric": "math"
+      }
+    ],
+    "mechanical": [
+      {
+        "name": "LiveBench",
+        "url": "https://livebench.ai/",
+        "metric": "instruction_following"
+      }
+    ],
+    "planning": [
+      {
+        "name": "LiveBench",
+        "url": "https://livebench.ai/",
+        "metric": "reasoning"
+      }
+    ],
+    "routine-coding": [
+      {
+        "name": "LiveBench",
+        "url": "https://livebench.ai/",
+        "metric": "coding"
+      }
+    ],
+    "ui-frontend": [
+      {
+        "name": "LiveBench",
+        "url": "https://livebench.ai/",
+        "metric": "coding"
+      }
+    ]
+  }
+}
