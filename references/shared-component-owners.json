@@ -1,4 +1,7 @@
 {
+  "scripts/model-router/bench/community_scores.py": {"consumers": [], "summary_token": "model router"},
+  "scripts/model-router/bench/community-sources.json": {"consumers": [], "summary_token": "model router"},
+  "scripts/model-router/tests/test_community_scores.py": {"consumers": [], "summary_token": "model router"},
   "scripts/model-router/tests/test_bench_per_model_ledger.py": {"consumers": [], "summary_token": "model router"},
   "scripts/model-router/tests/dispatch-intentional-stop-cases.ps1": {"consumers": ["dt-build"], "summary_token": "model router"},
   "scripts/model-router/dispatch-signal-guard.ps1": {"consumers": ["dt-build"], "summary_token": "model router"},
