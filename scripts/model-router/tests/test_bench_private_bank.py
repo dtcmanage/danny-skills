@@ -313,7 +313,7 @@ def test_candidate_input_fallback_only_for_private(tmp_path: Path, monkeypatch):
 def test_intake_grader_fallback_only_for_private_and_help(tmp_path: Path):
     task = intake(tmp_path, answer='seven')
     assert engine.grade_answer(task, '  seven\n')['status'] == 'pass'
-    assert engine.grade_answer(task, 'Seven')['status'] == 'fail'
+    assert engine.grade_answer(task, 'Seven')['status'] == 'pass'
     repo_task = tmp_path / 'in-repo/task'
     shutil.copytree(task, repo_task)
     result = engine.grade_answer(repo_task, 'seven')

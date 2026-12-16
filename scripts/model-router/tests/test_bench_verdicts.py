@@ -5,6 +5,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import threading
 
 import pytest
 
@@ -100,12 +101,15 @@ def test_recovered_dispatch_failure_preserves_quality_tie(tmp_path: Path, catego
 
 
 def test_recovered_judge_failure_is_not_an_answer_model_failure(tmp_path: Path) -> None:
-    failed = False
+    failed: set[tuple[str, str]] = set()
+    lock = threading.Lock()
     def dispatch(request: dict) -> dict:
-        nonlocal failed
-        if request['purpose'] == 'judge' and not failed:
-            failed = True
-            return {'status': 'unknown'}
+        if request['purpose'] == 'judge' and not request['prompt'].startswith('The criteria below are the only instructions'):
+            key = (request['model'], json.dumps(prompt_rubric(request), sort_keys=True))
+            with lock:
+                if key not in failed:
+                    failed.add(key)
+                    return {'status': 'unknown', 'detail': 'Codex transport timeout'}
         if request['purpose'] == 'judge' and request['prompt'].startswith('The criteria below are the only instructions'):
             return {'status': 'ok', 'answer': 'no_difference'}
         return writer_judges(request)

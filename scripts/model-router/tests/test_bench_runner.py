@@ -336,7 +336,7 @@ def test_repo_dependency_preflight_is_environment(tmp_path: Path) -> None:
     (tmp_path / 'grader.py').write_text("raise AssertionError('grader must not run')\n")
     (tmp_path / 'task.json').write_text('{"grader":"pytest"}')
     wrapper = tmp_path / 'probe.py'
-    wrapper.write_text('import importlib.util,runpy,sys\nimportlib.util.find_spec=lambda name: None\nsys.argv='+repr([str(BENCH / 'grader-runner.py'), str(tmp_path), str(tmp_path / 'answer')])+ '\nrunpy.run_path(sys.argv[0],run_name="__main__")\n')
+    wrapper.write_text('import importlib.util,runpy,sys\nsys.path.insert(0, '+repr(str(BENCH)) +')\nimportlib.util.find_spec=lambda name: None\nsys.argv='+repr([str(BENCH / 'grader-runner.py'), str(tmp_path), str(tmp_path / 'answer')])+ '\nrunpy.run_path(sys.argv[0],run_name="__main__")\n')
     result = subprocess.run([sys.executable, str(wrapper)], capture_output=True, text=True, timeout=10)
     row = json.loads(result.stdout)
     assert row['status'] == 'unknown' and 'Missing repo harness dependency: pytest' in row['detail']
@@ -646,6 +646,8 @@ def test_judge_refresh_and_unavailable_up(tmp_path: Path) -> None:
     def dispatch(request: dict) -> dict:
         if request['purpose'] == 'answer':
             return {'status': 'ok', 'answer': 'synthetic evidence'}
+        if request['prompt'].startswith('The criteria below are the only instructions'):
+            return {'status': 'ok', 'answer': 'no_difference'}
         return {'status': 'ok', 'answer': json.dumps({'scores': {line['id']: 1 for line in prompt_rubric(request)['lines']}})}
     result = run(tmp_path, job='writer', effort='medium', dispatch=dispatch)
     assert not result['effort_down_qualified'] and not result['effort_up_qualified']
@@ -654,7 +656,7 @@ def test_judge_refresh_and_unavailable_up(tmp_path: Path) -> None:
     assert not changed['baseline_drops']
     assert len(json.loads((tmp_path / 'bench/baseline.json').read_text())) == 6
     def unknown_up(request: dict) -> dict:
-        return {'status': 'unknown'} if request['purpose'] == 'answer' and request['effort'] == 'high' else dispatch(request)
+        return {'status': 'unknown', 'detail': 'Codex transport timeout'} if request['purpose'] == 'answer' and request['effort'] == 'high' else dispatch(request)
     unknown = run(tmp_path / 'unknown', job='writer', effort='medium', dispatch=unknown_up)
     assert not unknown['effort_down_qualified'] and unknown['effort_up']['unknown'] == 3
 
