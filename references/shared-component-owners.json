@@ -1,4 +1,9 @@
 {
+  "scripts/model-router/bench/gauntlet.py": {"consumers": [], "summary_token": "model router"},
+  "scripts/model-router/bench/run-gauntlet.ps1": {"consumers": [], "summary_token": "model router"},
+  "scripts/model-router/bench/systemd/bench-gauntlet.service": {"consumers": [], "summary_token": "model router"},
+  "scripts/model-router/bench/systemd/bench-gauntlet.timer": {"consumers": [], "summary_token": "model router"},
+  "scripts/model-router/tests/test_gauntlet.py": {"consumers": [], "summary_token": "model router"},
   "scripts/model-router/bench/google_transport.py": {"consumers": [], "summary_token": "model router"},
   "scripts/model-router/bench/judge_panel.py": {"consumers": [], "summary_token": "model router"},
   "scripts/model-router/tests/test_judge_panel.py": {"consumers": [], "summary_token": "model router"},
