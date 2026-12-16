@@ -71,9 +71,12 @@ def per_call_record(call: dict[str, Any], prices: dict[str, Any]) -> PerCallReco
         elif type(rate) in (int, float) and math.isfinite(rate) and rate >= 0:
             cost += value * rate / 1_000_000
     observed = usage or {}
+    purpose = call.get('purpose')
+    if purpose not in ('answer', 'judge'):
+        raise ValueError(f"unsupported call purpose: {purpose!r}")
     return PerCallRecord(
         model=call['model'], resolved_model=model, vendor=call['vendor'], effort=call.get('effort'),
-        role='answer' if call.get('purpose') == 'answer' else 'judge',
+        role=purpose,
         task_id=call.get('task_id'), task_version=call.get('task_version'), rep=call.get('rep'),
         attempt=call.get('attempt', 1),
         tokens={'input': observed.get('input'),
@@ -149,7 +152,7 @@ def _lane(result: dict[str, Any], vendor: str) -> dict[str, Any]:
         'dispatch_failures': sum(c.get('status') != 'ok' for c in calls),
         'measured_calls': data.get('measured_calls'),
         'tokens': data.get('tokens') or {},
-        'priced_subtotal_usd': float(data.get('priced_subtotal_usd') or 0.0),
+        'priced_subtotal_usd': round(float(data.get('priced_subtotal_usd') or 0.0), 4),
         'unpriced_calls': data.get('unpriced_calls'),
         'duration_ms_total': sum(timed) if timed else None,
         'duration_ms_p50': timed[len(timed) // 2] if timed else None,

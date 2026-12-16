@@ -33,7 +33,7 @@ def test_same_vendor_separation_rollup_and_persistence(tmp_path: Path) -> None:
     assert saved['codex']['tokens'] == result['telemetry']['codex']['tokens']
     for key in ('input', 'cached_input', 'output'):
         assert saved['codex']['tokens'][key] == sum(r['provider_usage'][key] for r in records)
-    assert saved['codex']['priced_subtotal_usd'] == pytest.approx(sum(r['api_equivalent_usd'] for r in records))
+    assert saved['codex']['priced_subtotal_usd'] == round(sum(r['api_equivalent_usd'] for r in records), 4)
     assert result['telemetry']['codex']['priced_subtotal_usd'] == pytest.approx(
         sum(r['api_equivalent_usd'] for r in records))
     for record in records:
@@ -111,3 +111,15 @@ def test_unavailable_prices_partial_usage_and_provider_cache() -> None:
     assert record['api_equivalent_usd'] is None
     invalid = per_call_record({**call, 'usage': {'input': -1, 'output': 2}}, {})
     assert invalid['provider_usage'] is None
+
+
+@pytest.mark.parametrize(('purpose', 'expected_role'), [('answer', 'answer'), ('judge', 'judge')])
+def test_per_call_record_maps_supported_purpose(purpose: str, expected_role: str) -> None:
+    call = {'model': 'claude-test', 'vendor': 'claude', 'purpose': purpose}
+    assert per_call_record(call, {})['role'] == expected_role
+
+
+def test_per_call_record_rejects_unsupported_purpose() -> None:
+    call = {'model': 'claude-test', 'vendor': 'claude', 'purpose': 'gauntlet'}
+    with pytest.raises(ValueError, match='unsupported call purpose'):
+        per_call_record(call, {})

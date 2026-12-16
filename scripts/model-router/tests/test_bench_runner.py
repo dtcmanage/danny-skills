@@ -224,7 +224,7 @@ def test_native_dirty_config_rejected(tmp_path):
 
 @pytest.mark.parametrize('identity', [None, {'comparison_valid':False}])
 def test_failed_unknown_identity_usage_unpriced(identity):
-    call = dict(vendor='codex', model='gpt-6.1-sol', quota={}, status='unknown',
+    call = dict(purpose='answer', vendor='codex', model='gpt-6.1-sol', quota={}, status='unknown',
                 resolved_model=None, identity=identity, usage={'input':100,'output':10})
     prices = {'models': {'gpt-6.1-sol': {'prices_usd_per_mtok': {'input':1,'output':1}}}}
     result = engine.summarize_calls([call], prices)['codex']
@@ -295,7 +295,7 @@ def test_codex_usage_optional_cache_write(last: object, expected: dict[str, int]
 
 
 def test_partial_nonfinite_usage_and_rates() -> None:
-    calls = [{'vendor': 'claude', 'model': 'model', 'quota': {}, 'usage': u}
+    calls = [{'purpose': 'answer', 'vendor': 'claude', 'model': 'model', 'quota': {}, 'usage': u}
              for u in ({'input': 1}, {'input': float('nan'), 'output': 1},
                        {'input': 1, 'output': float('inf')}, {'input': True, 'output': 1})]
     result = engine.summarize_calls(calls, {})['claude']
@@ -551,7 +551,7 @@ def test_quota_read_failure_is_unknown(tmp_path: Path) -> None:
 
 def test_invalid_and_dated_usage() -> None:
     prices = {'models': {'claude-opus-5-5': {'prices_usd_per_mtok': {'input': 2, 'output': 4}}}}
-    calls = [{'vendor': 'claude', 'model': 'claude-opus-5-5-20261001', 'quota': {}, 'usage': u}
+    calls = [{'purpose': 'answer', 'vendor': 'claude', 'model': 'claude-opus-5-5-20261001', 'quota': {}, 'usage': u}
              for u in ({'input': 10, 'output': 2}, {}, {'input': -1, 'output': 2}, {'input': 1})]
     totals = engine.summarize_calls(calls, prices)['claude']
     assert totals['measured_calls'] == 1 and totals['unmeasured_calls'] == 3
@@ -770,7 +770,7 @@ def test_codex_cache_write_cost(write: int | None) -> None:
         raw['cacheWriteInputTokens'] = write
     normalized = usage(raw)
     prices = json.loads((BENCH / '../../../references/model-router/api-prices.json').read_text())
-    result = engine.summarize_calls([{'model': 'gpt-6.1-sol', 'vendor': 'codex',
+    result = engine.summarize_calls([{'purpose': 'answer', 'model': 'gpt-6.1-sol', 'vendor': 'codex',
                                     'quota': {}, 'usage': normalized}], prices)['codex']
     assert result['measured_calls'] == 1 and result['unpriced_calls'] == 0
     assert result['priced_subtotal_usd'] == pytest.approx(0.000204 + (write or 0) * 0.5 / 1_000_000)
@@ -800,12 +800,12 @@ def test_retained_usage(tmp_path,monkeypatch,case,total):
         assert str(error)=='ERROR: Usage limit reached; resets at 2099-10-02T20:00:00+00:00'
     assert 'SECRET_SENTINEL' not in str(error)
 def test_partial_summary():
-    result=engine.summarize_calls([{'vendor':'codex','model':'gpt-6.1-sol','quota':{},'status':'unknown','usage_partial':True,'usage':{'input':55,'cached_input':40,'cache_write':5,'output':8}}], {'models':{'gpt-6.1-sol':{'prices_usd_per_mtok':{'input':1,'cached_input':1,'cache_write':1,'output':1}}}})['codex']
+    result=engine.summarize_calls([{'purpose': 'answer', 'vendor':'codex','model':'gpt-6.1-sol','quota':{},'status':'unknown','usage_partial':True,'usage':{'input':55,'cached_input':40,'cache_write':5,'output':8}}], {'models':{'gpt-6.1-sol':{'prices_usd_per_mtok':{'input':1,'cached_input':1,'cache_write':1,'output':1}}}})['codex']
     assert result['measured_calls']==0 and result['partial_calls']==1
     assert result['priced_subtotal_usd']==pytest.approx(0.000108)
 
 def test_missing_cache_write_price_is_unpriced():
-    result = engine.summarize_calls([{'vendor':'codex','model':'synthetic','quota':{},
+    result = engine.summarize_calls([{'purpose': 'answer', 'vendor':'codex','model':'synthetic','quota':{},
         'status':'ok','usage':{'input':55,'cached_input':40,'cache_write':5,'output':8}}],
         {'models':{'synthetic':{'prices_usd_per_mtok':{'input':1,'cached_input':1,'output':1}}}})['codex']
     assert result['unpriced_calls'] == 1 and result['priced_subtotal_usd'] == 0
@@ -903,7 +903,7 @@ def test_review_production_grade_preserves_line_endings(newline):
 ])
 def test_bench_claude_duration_or_unknown_cost(usage, expected):
     prices = json.loads((BENCH / "../../../references/model-router/api-prices.json").read_text())
-    totals = engine.summarize_calls([dict(vendor="claude", model="claude-fable-5-1", quota={}, usage=usage)], prices)["claude"]
+    totals = engine.summarize_calls([dict(purpose='answer', vendor="claude", model="claude-fable-5-1", quota={}, usage=usage)], prices)["claude"]
     assert totals["measured_calls"] == 1
     assert sum(totals["tokens"].values()) == sum(usage.values())
     if expected is None:
@@ -915,7 +915,7 @@ def test_bench_claude_duration_or_unknown_cost(usage, expected):
 def test_unknown_claude_duration_stays_unpriced_with_legacy_rate():
     prices = {"models": {"claude-test": {"prices_usd_per_mtok": {
         "input": 10, "output": 50, "cache_read": .25, "cache_write": 12.5}}}}
-    result = engine.summarize_calls([dict(vendor="claude", model="claude-test", quota={},
+    result = engine.summarize_calls([dict(purpose='answer', vendor="claude", model="claude-test", quota={},
         usage=dict(input=2, output=3, cache_read=4, cache_write=10))], prices)["claude"]
     assert result["unpriced_calls"] == 1 and result["priced_subtotal_usd"] == 0
 
