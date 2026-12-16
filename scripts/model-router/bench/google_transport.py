@@ -35,8 +35,10 @@ def call(request: dict[str, Any], *, binary: Path | None = None,
         return {**result, 'detail': f'Antigravity CLI not found at {binary}'}
     # doc-subagents.md:53 promises only default prompt/tool suppression;
     # doc-cdisc.md:13,23 documents personal customizations and hooks.json.
-    # Neither establishes suppression of personal hooks. Never inspect contents.
-    if (Path.home() / '.gemini/config/hooks.json').exists():
+    # doc-cdisc.md:25 also documents plugin-bundled hooks. Neither establishes
+    # suppression of personal hooks. Check paths only; never inspect contents.
+    plugins = Path.home() / '.gemini/config/plugins'
+    if (Path.home() / '.gemini/config/hooks.json').exists() or (plugins.is_dir() and next(plugins.iterdir(), None) is not None):
         return {**result, 'detail': 'User-level hooks configured; suppression is not documented'}
     env = {k: os.environ[k] for k in ('HOME', 'PATH', 'LANG') if k in os.environ}
     key = str(binary)
@@ -65,18 +67,21 @@ def call(request: dict[str, Any], *, binary: Path | None = None,
             command = [key, '--agent', 'bench-judge', '--sandbox', '--disable-slash-commands',
                 '--settings', str(settings), '--input-format', 'stream-json', '--output-format',
                 'stream-json', '--model', request['model'], '--print-timeout', f'{timeout}s']
+            if request.get('effort'):
+                command.extend(['--effort', request['effort']])
             # init.tools still lists the static tool set: retain both layers and
             # validate actual steps rather than trusting that static declaration.
             with subprocess.Popen(command, cwd=cwd, env=env, stdin=subprocess.PIPE,
                     stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True) as proc:
                 try:
-                    proc.stdin.write((json.dumps({'event': 'user', 'message': {'content': request.get('prompt', '')}}) + '\n').encode())
-                    proc.stdin.close()
+                    pending = memoryview((json.dumps({'event': 'user', 'message': {'content': request.get('prompt', '')}}) + '\n').encode())
                     streams = selectors.DefaultSelector()
                     buffers = {proc.stdout: b'', proc.stderr: b''}
                     init_ok, unsafe, final = False, False, None
                     diagnostics = b''
                     with streams:
+                        os.set_blocking(proc.stdin.fileno(), False)
+                        streams.register(proc.stdin, selectors.EVENT_WRITE)
                         for stream in buffers:
                             os.set_blocking(stream.fileno(), False)
                             streams.register(stream, selectors.EVENT_READ)
@@ -86,6 +91,13 @@ def call(request: dict[str, Any], *, binary: Path | None = None,
                                 raise subprocess.TimeoutExpired(command, timeout)
                             for entry, _ in streams.select(min(remaining, 0.1)):
                                 stream = entry.fileobj
+                                if stream is proc.stdin:
+                                    written = os.write(stream.fileno(), pending[:65536])
+                                    pending = pending[written:]
+                                    if not pending:
+                                        streams.unregister(stream)
+                                        stream.close()
+                                    continue
                                 chunk = os.read(stream.fileno(), 65536)
                                 if not chunk:
                                     streams.unregister(stream)
@@ -97,11 +109,16 @@ def call(request: dict[str, Any], *, binary: Path | None = None,
                                 while b'\n' in buffers[stream]:
                                     line, buffers[stream] = buffers[stream].split(b'\n', 1)
                                     event = json.loads(line)
+                                    if not isinstance(event, dict) or any(not isinstance(event[k], dict) for k in ('init', 'step_update', 'result') if k in event):
+                                        raise ValueError('Invalid event shape')
                                     if event.get('event') == 'init':
                                         init_ok = event.get('init', {}).get('agent') == 'bench-judge'
                                         unsafe |= not init_ok
                                     step = event.get('step_update', {})
-                                    unsafe |= step.get('step_type') in ('tool', 'subagent')
+                                    if 'step_update' in event:
+                                        unsafe |= step.get('step_type') not in ('user_input', 'agent_response', 'system_message', 'checkpoint') or any(k in step for k in ('tool_name', 'tool_info', 'subagent_info'))
+                                    if unsafe:
+                                        return {**result, 'detail': 'Lockdown validation failed: unsafe agent or step'}
                                     if step.get('text_delta') and result['time_to_first_token_ms'] is None:
                                         result['time_to_first_token_ms'] = (time.monotonic() - started) * 1000
                                     if event.get('event') == 'result':
@@ -116,16 +133,15 @@ def call(request: dict[str, Any], *, binary: Path | None = None,
                         category, cause = failure_cause(labels)
                         return {**result, 'failure_category': category, 'root_cause': cause, 'detail': 'Antigravity invocation failed'}
                     usage = final.get('usage')
-                    mapped = {k: usage.get(v) for k, v in dict(input='input_tokens', output='output_tokens', thinking='thinking_tokens', cache_read='cache_read_tokens', total='total_tokens').items()} if isinstance(usage, dict) else None
+                    mapped = {k: usage.get(v) for k, v in dict(input='input_tokens', output='output_tokens', cache_read='cache_read_tokens').items()} if isinstance(usage, dict) else None
                     return {**result, 'status': 'ok', 'answer': final.get('response'), 'usage': mapped,
-                        'failure_category': None, 'root_cause': None, 'duration_ms': (time.monotonic() - started) * 1000}
-                except BaseException:
+                        'provider_usage': usage, 'failure_category': None, 'root_cause': None, 'duration_ms': (time.monotonic() - started) * 1000}
+                finally:
                     try:
                         os.killpg(proc.pid, signal.SIGKILL)
-                    except ProcessLookupError:
+                    except OSError:
                         pass
                     proc.wait()
-                    raise
     except subprocess.TimeoutExpired:
         return {**result, 'detail': 'Antigravity invocation timed out'}
     except (OSError, subprocess.SubprocessError, ValueError, KeyError):
