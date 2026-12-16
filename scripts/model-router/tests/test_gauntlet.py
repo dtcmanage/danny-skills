@@ -23,7 +23,7 @@ def gate(vendor, **kwargs):
 
 def task(category='a', grader='rubric'):
     return {'id': category, 'version': 1, 'category': category, 'prompt': 'approved fixture',
-            'grader': grader, 'path': '/synthetic', 'rubric': {'lines': [{'id': 'a'}], 'threshold': .5}}
+            'grader': grader, 'path': str(Path(__file__).resolve().parents[1] / 'bench/tasks/mechanical-extract-table'), 'rubric': {'lines': [{'id': 'a'}], 'threshold': .5}}
 
 
 def model(name, vendor='claude', **extras):
@@ -447,3 +447,31 @@ def test_batch_deadline_matches_service(tmp_path, monkeypatch):
     unit = Path(g.__file__).with_name('systemd').joinpath('bench-gauntlet.service').read_text()
     assert 'TimeoutStartSec=19h' in unit
     assert 'timeout=600' in Path(g.__file__).read_text()
+
+
+def test_main_prices_and_approval_filter(tmp_path, monkeypatch):
+    import sys
+    plan = tmp_path / 'plan.json'
+    plan.write_text(json.dumps({'models': [{'model': 'm', 'vendor': 'codex', 'effort': 'low'}],
+                                'categories': ['a'], 'tasks': [task(), {**task(), 'id': 'unapproved'}]}))
+    monkeypatch.setattr(g, 'scoreable_tasks', lambda *args: ['a'])
+    captured = {}
+    class FakeRunner:
+        def __init__(self, state, **kwargs):
+            captured.update(kwargs)
+        def tick(self, queue):
+            captured['queue'] = queue
+    monkeypatch.setattr(g, 'Runner', FakeRunner)
+    monkeypatch.setattr(sys, 'argv', ['gauntlet', '--state', str(tmp_path / 'state'), '--plan', str(plan)])
+    g.main()
+    assert captured['prices']['models']
+    assert {i['task']['id'] for i in captured['queue']} == {'a'}
+
+
+def test_call_log_version_and_content_hash(tmp_path):
+    from task_versions import task_version
+    report = g.Runner(tmp_path, dispatch=lambda r: {'status': 'ok', 'answer': 'x', 'cli_version': 'fake-1'},
+                      gate=gate).tick(g.answer_queue(g.build_jobs([{'model': 'm', 'vendor': 'codex', 'effort': 'low'}], ['a']), [task()]))
+    lines = [json.loads(line) for path in tmp_path.glob('runs/*/per-calls.jsonl') for line in path.read_text().splitlines()]
+    assert lines and all(row['cli_version'] == 'fake-1' for row in lines)
+    assert all(row['task_version'] == task_version(Path(task()['path'])) for row in lines)

@@ -105,7 +105,7 @@ def test_recovered_judge_failure_is_not_an_answer_model_failure(tmp_path: Path) 
     lock = threading.Lock()
     def dispatch(request: dict) -> dict:
         if request['purpose'] == 'judge' and not request['prompt'].startswith('The criteria below are the only instructions'):
-            key = (request['model'], json.dumps(prompt_rubric(request), sort_keys=True))
+            key = (request['model'], request['prompt'])
             with lock:
                 if key not in failed:
                     failed.add(key)

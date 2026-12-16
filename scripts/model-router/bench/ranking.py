@@ -236,3 +236,20 @@ def overall_view(categories: list[dict[str, Any]], contenders: list[dict[str, An
                 categories=shared, models=[dict(model=k[0], effort=k[1], quality=mean(v[0]),
                     cost=mean(v[1]), speed=mean(v[2]), score=.6*mean(v[0])+.25*mean(v[1])+.15*mean(v[2]))
                     for k, v in totals.items()] if shared else [])
+
+
+def gauntlet_grades(report: dict[str, Any]) -> list[dict[str, Any]]:
+    """Join completed outcomes to answer identities; paused/failed/probe rows stay unscored."""
+    answers = {c.get('answer_id'): c for c in report.get('calls', [])
+               if c.get('role') == 'answer' and c.get('outcome') == 'ok' and c.get('answer_id')}
+    rows = []
+    for outcome in report.get('outcomes', []):
+        call = answers.get(outcome.get('answer_id')) or outcome.get('identity')
+        grade = outcome.get('grade', {})
+        if call is None or outcome.get('probe') or grade.get('status') not in ('ok', 'pass', 'fail'):
+            continue
+        passed = grade.get('passed') if grade.get('status') == 'ok' else grade['status'] == 'pass'
+        if type(passed) is bool:
+            rows.append({**{k: call.get(k) for k in ('model', 'effort', 'task_id', 'task_version', 'rep')},
+                         'grader_pass': passed})
+    return rows

@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from gauntlet import stale
+from ranking import gauntlet_grades
 from review import task_folders
 
 
@@ -22,11 +23,13 @@ def load_gauntlet(state: Path, tasks: Path | None = None) -> dict[str, Any]:
     stamps = {}
     latest = {}
     newest = -1
+    grades = []
     for path in state.glob('runs/*/report.json'):
         try:
             report = json.loads(path.read_text())
         except (OSError, ValueError):
             continue  # A report still being written is skipped until the next render.
+        grades.extend(gauntlet_grades(report))
         completed = path.stat().st_mtime
         if completed > newest:
             newest, latest = completed, report
@@ -34,7 +37,7 @@ def load_gauntlet(state: Path, tasks: Path | None = None) -> dict[str, Any]:
             category = categories.get(call.get('task_id'))
             if category is not None:
                 stamps[category] = max(stamps.get(category, completed), completed)
-    return {'stale_standings': latest.get('stale_standings', []),
+    return {'grades': grades, 'stale_standings': latest.get('stale_standings', []),
             'category_completed': {c: datetime.fromtimestamp(t, timezone.utc).isoformat()
                                    for c, t in stamps.items()}}
 

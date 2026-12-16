@@ -124,11 +124,12 @@ def test_source_map_covers_existing_bank():
     categories = {json.loads((path / 'task.json').read_text())['category']
                   for path, _ in task_folders(TASKS).values()}
     data = json.loads(community.DEFAULT_SOURCES.read_text())
-    assert categories == set(data['categories'])
+    assert categories - {'image-generation'} == set(data['categories'])
+    assert 'image-generation' not in data['categories']
     for sources in data['categories'].values():
         assert sources
         assert all(s['name'] and s['url'].startswith('https://') and s['metric'] for s in sources)
-    assert community.DEFAULT_OUTPUT.parts[-4:] == ('model-router', 'state', 'bench', 'community-scores.json')
+    assert '.cache' in community.DEFAULT_OUTPUT.parts
 
 
 def test_cli_writes_explicit_output(tmp_path, source_map):
@@ -140,3 +141,11 @@ def test_cli_writes_explicit_output(tmp_path, source_map):
         '--output', str(output)], capture_output=True, text=True, timeout=15)
     assert process.returncode == 0, process.stderr
     assert json.loads(output.read_text())['records'][0]['community_score'] == 1
+
+
+def test_cli_requires_output(tmp_path):
+    process = subprocess.run([sys.executable, str(BENCH / 'community_scores.py'),
+                              '--input', str(tmp_path / 'unused'), '--contenders', str(tmp_path / 'unused')],
+                             capture_output=True, text=True, timeout=15)
+    assert process.returncode == 2
+    assert '--output' in process.stderr

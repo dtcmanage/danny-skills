@@ -31,13 +31,6 @@
         "metric": "reasoning"
       }
     ],
-    "image-generation": [
-      {
-        "name": "GenEval",
-        "url": "https://github.com/djghosh13/geneval",
-        "metric": "overall_accuracy_percent"
-      }
-    ],
     "long-form-writing": [
       {
         "name": "LiveBench",

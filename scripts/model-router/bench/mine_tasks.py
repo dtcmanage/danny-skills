@@ -8,6 +8,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
 from typing import Any, Iterator, Mapping
@@ -18,6 +19,13 @@ from task_versions import DEFAULT_ROSTER
 # No Python redaction helper exists in the repository. Deliberately conservative:
 # losing source detail is preferable to persisting a credential or local locator.
 def scrub(text: str) -> str:
+    """Redact configured names (one literal name per line); no ambiguous title-case guessing."""
+    names_file = os.environ.get('BENCH_REDACT_NAMES_FILE')
+    if names_file:
+        names = Path(names_file).read_text(encoding='utf-8').splitlines()
+        for name in sorted((n.strip() for n in names if n.strip()), key=len, reverse=True):
+            text = re.sub(r'(?<!\w)' + re.escape(name) + r'(?!\w)',
+                          '[REDACTED-NAME]', text, flags=re.I)
     text = re.sub(r'-----BEGIN [^-]*PRIVATE KEY-----.*?-----END [^-]*PRIVATE KEY-----',
                   '[REDACTED-SECRET]', text, flags=re.S)
     text = re.sub(r'''(?im)^.*(?:password|passwd|secret|api[_ -]?key|token|authorization|credential|sig|key)[\w -]*["']?\s*[=:].*$''',

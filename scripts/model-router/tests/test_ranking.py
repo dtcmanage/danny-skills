@@ -221,3 +221,15 @@ def test_protected_speed_holder_and_score_tie_cost():
     rows = [row('a', 1, 1, 1/3), row('b', .5, 0, 0), row('c', 0, .5, 1)]
     # Equal .7 scores, no holder: b has the lower cost.
     assert picks(rows, 'analysis')['first']['model'] == 'b'
+
+
+def test_gauntlet_grade_adapter():
+    from ranking import gauntlet_grades, rep_pass
+    call = dict(answer_id='answer', role='answer', outcome='ok', model='m', effort='low',
+                task_id='t', task_version='hash', rep=1)
+    report = dict(calls=[call], outcomes=[dict(answer_id='answer', grade=dict(status='ok', passed=True))])
+    rows = gauntlet_grades(report)
+    assert rows == [dict(model='m', effort='low', task_id='t', task_version='hash', rep=1, grader_pass=True)]
+    assert rep_pass(rows[0]) is True
+    report['outcomes'][0]['probe'] = True
+    assert gauntlet_grades(report) == []

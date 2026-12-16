@@ -242,3 +242,12 @@ def test_mined_promotion_requires_golden_before_exact_approval(tmp_path: Path):
     current = page.refresh()
     assert page.choose(task.name, 'approved', current['task_bank_sha256'])
     assert versions.is_scoreable(task, page.refresh())
+
+
+def test_mining_configured_fake_names(tmp_path, monkeypatch):
+    from mine_tasks import scrub
+    names = tmp_path / 'names.txt'
+    names.write_text('Zelda Example\nImaginary Partners LP\nFictional Counterparty\n')
+    monkeypatch.setenv('BENCH_REDACT_NAMES_FILE', str(names))
+    assert scrub('Ask zelda example and Imaginary Partners LP about Fictional Counterparty') == 'Ask [REDACTED-NAME] and [REDACTED-NAME] about [REDACTED-NAME]'
+    assert scrub('Implement Python Type Hints') == 'Implement Python Type Hints'

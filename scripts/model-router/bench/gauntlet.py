@@ -18,6 +18,7 @@ from bench_ledger import append_per_call, per_call_record
 from google_transport import call as google_call
 from judge_panel import JudgePanel, anchor_indices
 from spare_window import decide
+from task_versions import task_version, scoreable_tasks
 
 VENDORS = ('claude', 'codex', 'google')
 
@@ -83,7 +84,8 @@ class Runner:
     """One process owns the queue; up to two answer/judge calls per vendor."""
 
     def __init__(self, state, *, dispatch=transport, gate=decide,
-                 clock=lambda: datetime.now(timezone.utc), prices=None, model_names=()):
+                 clock=lambda: datetime.now(timezone.utc), prices=None, model_names=(), allowed_tasks=None):
+        self.allowed_tasks = allowed_tasks
         self.state = Path(state)
         self.dispatch, self.gate, self.clock = dispatch, gate, clock
         self.prices = prices or {}
@@ -105,6 +107,8 @@ class Runner:
             data['queue'].extend(queue)
             data['queue'].sort(key=lambda i: (i['purpose'] != 'judge',
                                               not i.get('arrival', False), i.get('last_run', '')))
+        if self.allowed_tasks is not None:
+            data['queue'] = [i for i in data['queue'] if i['task']['id'] in self.allowed_tasks]
         candidates = [i for i in (queue or []) if i['purpose'] == 'answer' and i['task']['grader'] in ('rubric', 'judged')]
         for category in {i['task']['category'] for i in candidates}:
             rows = [i for i in candidates if i['task']['category'] == category]
@@ -200,11 +204,12 @@ class Runner:
                             except (ValueError, KeyError, TypeError):
                                 result = {**result, 'status': 'unknown', 'failure_category': 'cli_error', 'detail': 'malformed judge reply'}
                         record = per_call_record({**result, **item, 'task_id': task['id'],
-                                                  'task_version': task.get('version')}, self.prices)
+                                                  'task_version': task_version(Path(task['path']))}, self.prices)
+                        record['cli_version'] = result.get('cli_version')
+                        record['answer_id'] = item['answer_id']
                         append_per_call(run, record)
                         if result.get('completion_failure'):
                             outcomes.append({'answer_id': item['answer_id'], **result['completion_failure']})
-                        record['cli_version'] = result.get('cli_version')
                         records.append(record)
                         if item['purpose'] == 'judge' and result.get('status') == 'ok':
                             group = data['judgments'][item['answer_id']]
@@ -219,7 +224,7 @@ class Runner:
                                                      'failure_category': 'grading', 'detail': type(exc).__name__ + ': ' + str(exc)})
                                 else:
                                     outcomes.append({'answer_id': item['answer_id'],
-                                                     'probe': item.get('probe', False), 'grade': grade})
+                                                     'probe': item.get('probe', False), 'identity': group.get('identity'), 'rubric_threshold': task['rubric']['threshold'], 'grade': grade})
                                     if group.get('anchor'):
                                         group['status'] = 'complete'
                                     else:
@@ -236,6 +241,7 @@ class Runner:
                             if task['grader'] in ('rubric', 'judged'):
                                 data['judgments'][item['answer_id']] = {'answer': result['answer'],
                                                                           'vendor': item['vendor'], 'results': {}, 'task': task,
+                                                                          'identity': {k: record.get(k) for k in ('model', 'effort', 'task_id', 'task_version', 'rep')},
                                                                           'anchor': item.get('anchor', False),
                                                                           'expected': list(VENDORS) if item.get('anchor') else self.panel.select(item['vendor'])}
                                 for vendor in data['judgments'][item['answer_id']]['expected']:
@@ -245,7 +251,7 @@ class Runner:
                                                        'prompt': self.panel.prompt(task['rubric'], [result['answer']],
                                                                                   task.get('excerpts', ''), task.get('request', ''))})
                             else:
-                                outcomes.append({'task_id': task['id'], 'model': item['model'], 'rep': item['rep'],
+                                outcomes.append({'answer_id': item['answer_id'], 'task_id': task['id'], 'model': item['model'], 'rep': item['rep'],
                                                  'probe': item.get('probe', False), 'grade': grade_answer(Path(task['path']), result['answer'])})
                     except Exception as exc:
                         outcomes.append({'answer_id': item['answer_id'], 'status': 'failed',
@@ -288,18 +294,26 @@ class Runner:
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--state', required=True, type=Path)
+    parser.add_argument('--tasks', type=Path, default=Path(__file__).with_name('tasks'))
+    parser.add_argument('--private', type=Path)
+    parser.add_argument('--approval', type=Path)
     parser.add_argument('--plan', type=Path, help='Explicit approved models/categories/tasks JSON')
     args = parser.parse_args()
+    approval_path = args.approval or args.state / 'golden-approval.json'
+    approval = json.loads(approval_path.read_text()) if approval_path.exists() else {}
+    allowed = set(scoreable_tasks(args.tasks, approval, args.private))
     queue = None
     model_names = ()
     if args.plan:
         plan = json.loads(args.plan.read_text())
         model_names = tuple(m['model'] for m in plan['models'])
-        queue = answer_queue(build_jobs(plan['models'], plan['categories']), plan['tasks'])
+        queue = answer_queue(build_jobs(plan['models'], plan['categories']),
+                             [t for t in plan['tasks'] if t['id'] in allowed])
     args.state.mkdir(parents=True, exist_ok=True)
     with (args.state / 'scheduler.lock').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        Runner(args.state, model_names=model_names).tick(queue)
+        Runner(args.state, model_names=model_names, allowed_tasks=allowed, prices=json.loads(
+            (Path(__file__).resolve().parents[3] / 'references/model-router/api-prices.json').read_text())).tick(queue)
 
 
 if __name__ == '__main__':

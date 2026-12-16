@@ -15,7 +15,7 @@ contenders only; a zero range gives 1. Multiple mapped sources are averaged
 equally over those available to that contender. Public leaders include exported
 non-contenders. pre_screen compares raw percentage points, never normalized scores.
 
-CLI: --input export.csv --contenders contenders.json [--output scores.json].
+CLI: --input export.csv --contenders contenders.json --output scores.json.
 """
 from __future__ import annotations
 
@@ -29,7 +29,7 @@ from typing import Any
 
 BENCH = Path(__file__).resolve().parent
 DEFAULT_SOURCES = BENCH / 'community-sources.json'
-DEFAULT_OUTPUT = BENCH.parents[3] / 'model-router/state/bench/community-scores.json'
+DEFAULT_OUTPUT = Path.home() / '.cache/model-router/bench/community-scores.json'
 
 
 def pre_screen(score: float | None, leader: float | None, *, incumbent: bool = False) -> bool:
@@ -138,7 +138,7 @@ def main() -> int:
     parser.add_argument('--input', type=Path, required=True)
     parser.add_argument('--contenders', type=Path, required=True)
     parser.add_argument('--sources', type=Path, default=DEFAULT_SOURCES)
-    parser.add_argument('--output', type=Path, default=DEFAULT_OUTPUT)
+    parser.add_argument('--output', type=Path, required=True)
     args = parser.parse_args()
     try:
         import_scores(args.input, json.loads(args.contenders.read_text(encoding='utf-8')),

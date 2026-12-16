@@ -219,3 +219,12 @@ public tasks against the marker in `Get-RouterStatePath` (honoring
 `DT_MODEL_ROUTER_STATE`); it performs no writes and succeeds on clones without a
 marker. Python bench execution still requires explicit state and never selects
 live state implicitly.
+
+Gauntlet plans require `--approval <golden-approval.json>` and accept `--tasks`
+and `--private` bank roots; only exact-version approved tasks dispatch.
+Community import CLI requires `--output`; the Python API defaults to
+`~/.cache/model-router/bench/community-scores.json`.
+Transcript mining accepts `BENCH_REDACT_NAMES_FILE`, a private UTF-8 file with
+one person, LP, or counterparty name per line. Matching is literal, case insensitive,
+and bounded by word boundaries. Missing configured files fail closed. No generic
+capitalized-word heuristic is used because task titles and technical terms collide.
