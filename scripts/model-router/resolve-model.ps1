@@ -119,6 +119,33 @@ function Complete-RouterResult {
     return $Result
 }
 
+function Get-RouterCategorySlots {
+    # Validate the combined slots through the same job contract, retaining pins
+    # and hard effort tiers. The caller decides whether to fall back or refuse.
+    param([object]$Roster, [string]$Category)
+    $job = Get-RouterCategoryJob $Category
+    $candidate = $Roster | ConvertTo-Json -Depth 40 | ConvertFrom-Json -Depth 40
+    $entry = $candidate.jobs.$job
+    $effective = Get-RouterEffectiveSlots -Entry $entry -Category $Category
+    $entry.PSObject.Properties.Remove('category_overrides')
+    $entry.PSObject.Properties.Remove('tie_evidence')
+    foreach ($slot in @('first','backup')) {
+        $entry.$slot = $effective.$slot
+        $entry."${slot}_vendor" = $effective."${slot}_vendor"
+        $pick = $Roster.categories.$Category
+        if ($pick.PSObject.Properties[$slot] -and $pick.$slot -and $pick.PSObject.Properties["${slot}_effort"]) {
+            $entry.$slot = $pick.$slot
+            $generation = Get-RouterModelGeneration -Model $pick.$slot
+            $entry."${slot}_vendor" = if ($generation) { if ($generation.vendor -eq 'gpt') { 'codex' } else { $generation.vendor } } else { $null }
+            $entry."${slot}_effort" = $pick."${slot}_effort"
+            $tiers = $entry.PSObject.Properties["${slot}_efforts"]
+            if ($tiers) { $tiers.Value.standard = $pick."${slot}_effort" }
+        }
+    }
+    $errors = @(Test-RouterRoster -Roster $candidate | Where-Object { $_ -notlike 'ROSTER_MODEL_CAP:*' })
+    return [pscustomobject]@{entry=$entry;errors=$errors}
+}
+
 function Resolve-RouterRosterPick {
     param([object]$Read, [string]$Category, [string]$Lane, [bool]$IsProtected, [string]$EscalateFrom, [object]$Catalog, [string]$Difficulty = 'standard', [string]$RetryAtHardFrom, [bool]$SkipClaudeShippedCheck)
     $job = Get-RouterCategoryJob -Category $Category
@@ -128,16 +155,17 @@ function Resolve-RouterRosterPick {
     $effective = Get-RouterEffectiveSlots -Entry $entry -Category $Category
     $first = [pscustomobject]@{ model=$effective.first; vendor=$effective.first_vendor; effort=$(Get-RouterTierEffort -Entry $entry -Slot first -Difficulty $Difficulty) }
     $backup = if ($null -ne $effective.backup) { [pscustomobject]@{ model=$effective.backup; vendor=$effective.backup_vendor; effort=$(Get-RouterTierEffort -Entry $entry -Slot backup -Difficulty $Difficulty) } } else { $null }
-    if ($Read.roster.PSObject.Properties['categories']) {
+    $categoryErrors = @()
+    $categoryUsed = $false
+    if ($Category -ne 'image-generation' -and $Category -cin @(Get-RouterDispatchCategories) -and -not ($IsProtected -and (Get-RouterCategoryJob $Category) -eq 'fast') -and $Read.roster.PSObject.Properties['categories']) {
         $categoryEntry = $Read.roster.categories.PSObject.Properties[$Category]
         if ($categoryEntry -and $categoryEntry.Value) {
-            foreach ($slot in @('first','backup')) {
-                $model = $categoryEntry.Value.PSObject.Properties[$slot]
-                $effort = $categoryEntry.Value.PSObject.Properties["${slot}_effort"]
-                if ($model -and $model.Value -and $effort) {
-                    $pick = [pscustomobject]@{model=$model.Value;vendor=$(if ($model.Value -like 'claude-*') {'claude'} elseif ($model.Value -like 'gemini-*') {'google'} else {'codex'});effort=$effort.Value}
-                    if ($slot -eq 'first') { $first = $pick } else { $backup = $pick }
-                }
+            $validated = Get-RouterCategorySlots -Roster $Read.roster -Category $Category
+            $categoryErrors = @($validated.errors)
+            if (-not $categoryErrors.Count) {
+                $categoryUsed = $true
+                $first = [pscustomobject]@{model=$validated.entry.first;vendor=$validated.entry.first_vendor;effort=(Get-RouterTierEffort $validated.entry first $Difficulty)}
+                $backup = [pscustomobject]@{model=$validated.entry.backup;vendor=$validated.entry.backup_vendor;effort=(Get-RouterTierEffort $validated.entry backup $Difficulty)}
             }
         }
     }
@@ -147,6 +175,7 @@ function Resolve-RouterRosterPick {
     $reason = "roster job $job first choice"
     $tieReason = $null
     $alerts = [System.Collections.Generic.List[string]]::new()
+    foreach ($errorText in $categoryErrors) { $alerts.Add($errorText) }
     if ($Lane -and $Lane -ne $first.vendor) { $chosen = $backup; $other = $first; $reason = "roster job $job lane $Lane" }
     if ($EscalateFrom -and -not $Lane) {
         $sourceVendor = if ($EscalateFrom -like 'gpt-*') { 'codex' } elseif ($EscalateFrom -like 'claude-*' -or $EscalateFrom -match '^(haiku|sonnet|opus|fable)(\[1m\])?$') { 'claude' } else { $null }
@@ -203,7 +232,7 @@ function Resolve-RouterRosterPick {
             $evaluatedBlocks[$other.vendor] = $baselineBackupBlocked
         }
     }
-    if ($entry.PSObject.Properties['tie_evidence']) {
+    if (-not $categoryUsed -and $entry.PSObject.Properties['tie_evidence']) {
         $errorText = Get-RouterTieEvidenceError -Entry $entry -Evidence $entry.tie_evidence
         if ($errorText -cne 'TIE_BANK_UNAVAILABLE' -and (-not $entry.tie_evidence -or -not $entry.tie_evidence.PSObject.Properties['approved_at'] -or -not $entry.tie_evidence.approved_at)) { $errorText = 'Tie approval missing.' }
         if ($errorText -and $errorText -cne 'TIE_BANK_UNAVAILABLE') { $alerts.Add("roster-tie-invalid:$job") }

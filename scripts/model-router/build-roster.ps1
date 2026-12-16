@@ -14,6 +14,7 @@ function Build-RouterCategoryProposal {
         if (-not $proposed.PSObject.Properties['categories']) { $proposed | Add-Member categories ([pscustomobject]@{}) }
         $changes = @()
         foreach ($board in $Ranking) {
+            if ($board.category -eq 'image-generation' -or $board.category -cnotin @(Get-RouterDispatchCategories)) { continue }
             if (-not $board.first) { continue } # No eligible default is advisory only.
             $job = Get-RouterCategoryJob $board.category
             $entry = $current.jobs.$job
@@ -36,17 +37,25 @@ function Build-RouterCategoryProposal {
             if ($different.Count) {
                 $proposed.categories | Add-Member -Force -NotePropertyName $board.category -NotePropertyValue $next
                 foreach ($slot in @('first','backup')) {
+                    if ($old.$slot -ceq $next.$slot -and $old."${slot}_effort" -ceq $next."${slot}_effort") { continue }
                     $changes += [pscustomobject]@{job=$job;slot=$slot;category=$board.category;from=$old.$slot;to=$next.$slot;evidence='Saved leaderboard ranking; pending shadow review';current=$old;proposed=$next}
                 }
             }
         }
         if (-not $changes.Count) { return [pscustomobject]@{changed=$false;proposal=$null} }
+        $errors = @(Test-RouterRoster $proposed)
+        foreach ($category in $proposed.categories.PSObject.Properties) {
+            if ($category.Name -eq 'image-generation' -or $category.Name -cnotin @(Get-RouterDispatchCategories)) { continue }
+            $errors += @((Get-RouterCategorySlots -Roster $proposed -Category $category.Name).errors)
+        }
+        if ($errors.Count) { throw "PROPOSAL_INVALID: $($errors -join '; ')" }
+        $latest = Read-RouterJsonObject -Path (Join-Path (Get-RouterStateDir) 'roster-proposals/latest.json')
+        if ($latest -and $latest.PSObject.Properties['proposal']) {
+            $pending = Read-RouterJsonObject -Path $latest.proposal
+            if ($pending -and -not $pending.approved) { throw 'PROPOSAL_PENDING: review the existing proposal first.' }
+        }
         $proposed.approved=$false; $proposed.approved_at=$null
         $proposed.generated_at=$Now.ToString('o')
-        $proposed | Add-Member -Force -NotePropertyName changes -NotePropertyValue $changes
-        $proposed | Add-Member -Force -NotePropertyName dimension_framework -NotePropertyValue provisional
-        $proposed | Add-Member -Force -NotePropertyName status -NotePropertyValue pending
-        $proposed | Add-Member -Force -NotePropertyName approver_role -NotePropertyValue router-master
         $dir=Join-Path (Get-RouterStateDir) 'roster-proposals'
         [IO.Directory]::CreateDirectory($dir) | Out-Null
         $path=Join-Path $dir ($Now.ToString('yyyy-MM-ddTHHmmssfffffff') + '-categories.json')
@@ -57,7 +66,10 @@ function Build-RouterCategoryProposal {
         }
         [IO.File]::WriteAllText($reportPath, ($lines -join "`n"), [Text.UTF8Encoding]::new($false))
         Write-RouterJsonAtomic -Path $path -Value $proposed
-        Write-RouterJsonAtomic -Path (Join-Path $dir 'latest.json') -Value ([pscustomobject]@{proposal=$path;report=$reportPath})
+        $metadata = [pscustomobject]@{proposal=$path;report=$reportPath;status='pending';approver_role='router-master';dimension_framework='provisional';changes=$changes;second_below_top_quality_rank=@($Ranking | Where-Object { $_.PSObject.Properties['second_below_top_quality_rank'] -and $_.second_below_top_quality_rank } | ForEach-Object category)}
+        Write-RouterJsonAtomic -Path (Join-Path $dir 'latest.json') -Value $metadata
+        Send-RouterAlerts -Alerts @([pscustomobject]@{key="roster-proposal:$path";message="Category defaults proposed. Report: $reportPath"}) | Out-Null
+        Sync-RouterProposalItems -StateDir (Get-RouterStateDir)
         return [pscustomobject]@{changed=$true;proposal=$path;report=$reportPath}
     }
 }

@@ -20,7 +20,8 @@ def render_page(ledger: list[dict[str, Any]], rankings: list[dict[str, Any]],
     now = now or datetime.now(timezone.utc)
     def e(value: Any) -> str:
         return escape(str(value), quote=True)
-    models = list(dict.fromkeys(r['model'] for c in rankings for r in c['models']))
+    models = list(dict.fromkeys([r['model'] for c in rankings for r in c['models']]
+                               + [r['model'] for r in (overall or {}).get('models', [])]))
     anchors = {m: f'model-{i}' for i, m in enumerate(models)}
     tabs = ['Overall', *(c['category'] for c in rankings), 'Speed', 'Token use', 'Class tag']
     sections = []
@@ -36,11 +37,23 @@ def render_page(ledger: list[dict[str, Any]], rankings: list[dict[str, Any]],
             for key, title in [('first', '1st'), ('second', '2nd')]:
                 pick = board.get(key)
                 marks.append(title + ': ' + e(f"{pick['model']} ({pick.get('effort')})" if pick else 'unavailable'))
-            stamp = board.get('last_run') or board.get('generated_at')
+            stamps = []
+            for record in ledger:
+                if record.get('category') != board['category']:
+                    continue
+                try:
+                    parsed = datetime.fromisoformat(record['at_utc'])
+                    stamps.append(parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc))
+                except (KeyError, TypeError, ValueError):
+                    continue
+            stamp = max(stamps).isoformat() if stamps else board.get('last_run') or board.get('generated_at')
             age = 'unknown'
             if stamp:
-                dt = datetime.fromisoformat(stamp)
-                age = str(max(0, (now - (dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc))).days)) + ' days'
+                try:
+                    dt = datetime.fromisoformat(stamp)
+                    age = str(max(0, (now - (dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc))).days)) + ' days'
+                except (TypeError, ValueError):
+                    stamp = None
             stale_models = (gauntlet or {}).get('stale_standings', [])
             is_stale = stale(stamp, now) or any(r['model'] in stale_models for r in rows)
             content = '<p>' + ' · '.join(marks) + ' · Data age: ' + e(age) + (' · STALE' if is_stale else '') + '</p>'
