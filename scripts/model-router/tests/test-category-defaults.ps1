@@ -146,6 +146,12 @@ try {
     $pendingRefused=$false
     try { Build-RouterCategoryProposal -Ranking @($board) | Out-Null } catch { $pendingRefused=$_.Exception.Message -like 'PROPOSAL_PENDING:*' }
     Assert $pendingRefused 'pending proposal cannot be overwritten'
+    # j-0085: lists of plain values compare by content and order, not count.
+    $l1=ConvertTo-RouterCanonicalContent ('{"x":["aa","bb"],"n":[1,2]}'|ConvertFrom-Json)
+    Assert ($l1 -ceq '{"n":[1,2],"x":["aa","bb"]}') 'canonical content keeps plain list values'
+    Assert ($l1 -cne (ConvertTo-RouterCanonicalContent ('{"x":["cc","dd"],"n":[1,2]}'|ConvertFrom-Json))) 'same-count string lists differ'
+    Assert ($l1 -cne (ConvertTo-RouterCanonicalContent ('{"x":["aa","bb"],"n":[2,1]}'|ConvertFrom-Json))) 'list order matters'
+    Assert ($l1 -ceq (ConvertTo-RouterCanonicalContent ('{"n":[1,2],"x":["aa","bb"]}'|ConvertFrom-Json))) 'key order does not matter'
     Assert (-not $proposal.PSObject.Properties['changes'] -and -not $proposal.PSObject.Properties['status'] -and -not $proposal.PSObject.Properties['approver_role']) 'proposal roster excludes envelope metadata'
     $proposal.approved=$true; $proposal.approved_at='2026-12-16T00:00:00Z'
     Write-RouterJsonAtomic $path $proposal

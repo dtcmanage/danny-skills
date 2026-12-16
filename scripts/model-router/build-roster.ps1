@@ -9,9 +9,10 @@ function ConvertTo-RouterCanonicalContent {
     param($Value)
     if ($null -eq $Value) { return 'null' }
     if ($Value -is [System.Array]) {
-        return '[' + ((@($Value | ForEach-Object { ConvertTo-RouterCanonicalContent $_ })) -join ',') + ']'
+        $items = foreach ($item in $Value) { ConvertTo-RouterCanonicalContent $item }
+        return '[' + (@($items) -join ',') + ']'
     }
-    if ($Value -is [pscustomobject]) {
+    if ($Value -is [System.Management.Automation.PSCustomObject]) {
         $names = [string[]]@($Value.PSObject.Properties.Name)
         [Array]::Sort($names, [StringComparer]::Ordinal)
         return '{' + ((@($names | ForEach-Object {
