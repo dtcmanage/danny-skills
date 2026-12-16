@@ -1,6 +1,6 @@
 {
   "name": "danny-skills",
-  "version": "1.4.55",
+  "version": "1.4.56",
   "description": "Personal skill pack. Pipeline: dt-plan -> dt-visualize-plan -> optional dt-prototype -> dt-review -> dt-roadmap -> dt-build, with dt-visualize-design rendering finalized designs. Authoring: dt-tune (approval-gated SKILL.md amendments). Session hygiene: dt-session-audit (autonomous end-of-session capture across CLAUDE.md / MEMORY.md / CONTEXT.md / glossary.md), dt-memory-hygiene (periodic bloat cleanup), dt-handoff (single-use session continuity). Writing: dt-writing-draft and dt-writing-edit (sourced drafting and editing for letters, papers, copy). Visual: dt-image-gen (raster image generation via Codex's built-in gpt-image-2 engine, no API key). Git: start-work (tier-classified branch/worktree setup), git-sync-features, git-merge-feature (trunk-based feature workflow shared with Codex).",
   "author": {
     "name": "Danny Thai",
@@ -26,6 +26,7 @@
   ],
   "metadata": {
     "changelog": [
+      "1.4.56 model router: automatic gauntlet plans, frozen-bank compatibility and durable cycle deduplication; version policy: declare automatic planner and test ownership.",
       "1.4.55 bench leaderboard, model router, version policy: gauntlet prices, outcome-to-ranking adapter, content task versions + scoreable filter, cli_version in per-calls, GenEval mapping removed, community_scores requires --output, mine_tasks name redaction, deterministic judge retry test; dt-build 2.76.6",
       "1.4.54 model router: durable Linux dispatch host completes provenance and receipts after caller death; version policy: declare durable host owners; dt-build 2.76.5, dt-pipeline 0.2.7, dt-writing-draft 0.3.23, dt-writing-edit 0.4.23.",
       "1.4.53 model router tests: consumer-wiring expects Haiku 5.5 mechanical Claude backup; dispatch-migration dispositions for bench lockdown and review alias fixtures (AI-116)",

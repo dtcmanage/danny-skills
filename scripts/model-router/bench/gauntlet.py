@@ -39,11 +39,11 @@ def build_jobs(models, categories):
     """
     jobs = []
     for model in models:
-        for category in categories:
+        for category in model.get('categories', categories):
             jobs.append({**model, 'category': category, 'probe': False})
-        if model.get('arrival') and categories:
+        if model.get('arrival') and model.get('categories', categories):
             scores = model.get('category_scores', {})
-            best = max(categories, key=lambda c: scores.get(c, float('-inf')))
+            best = max(model.get('categories', categories), key=lambda c: scores.get(c, float('-inf')))
             for effort in model.get('probe_efforts', []):
                 jobs.append({**model, 'category': best, 'effort': effort, 'probe': True})
     return sorted(jobs, key=lambda j: (not j.get('arrival', False), j.get('last_run') or '',
@@ -104,7 +104,10 @@ class Runner:
         saved = self.state / 'queue.json'
         data = json.loads(saved.read_text()) if saved.exists() else {'queue': [], 'stale_since': {}, 'judgments': {}}
         if queue is not None:
-            data['queue'].extend(queue)
+            submitted = data.setdefault('submitted_plans', [])
+            fresh = [i for i in queue if not i.get('cycle_id') or i['cycle_id'] not in submitted]
+            data['queue'].extend(fresh)
+            submitted.extend(sorted({i['cycle_id'] for i in fresh if i.get('cycle_id')}))
             data['queue'].sort(key=lambda i: (i['purpose'] != 'judge',
                                               not i.get('arrival', False), i.get('last_run', '')))
         if self.allowed_tasks is not None:
@@ -301,7 +304,10 @@ def main():
     args = parser.parse_args()
     approval_path = args.approval or args.state / 'golden-approval.json'
     approval = json.loads(approval_path.read_text()) if approval_path.exists() else {}
+    from auto_plan import eligible_tasks
     allowed = set(scoreable_tasks(args.tasks, approval, args.private))
+    if (args.state / 'bank-freeze.json').exists():
+        allowed |= eligible_tasks(args.state, args.tasks, approval, args.private)
     queue = None
     model_names = ()
     if args.plan:
@@ -309,6 +315,9 @@ def main():
         model_names = tuple(m['model'] for m in plan['models'])
         queue = answer_queue(build_jobs(plan['models'], plan['categories']),
                              [t for t in plan['tasks'] if t['id'] in allowed])
+        if plan.get('cycle_id'):
+            for item in queue:
+                item['cycle_id'] = plan['cycle_id']
     args.state.mkdir(parents=True, exist_ok=True)
     with (args.state / 'scheduler.lock').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)

@@ -117,6 +117,9 @@ def harness(tmp_path, monkeypatch):
         return smoke
 
     dispatch = hard_copy(ROUTER / 'dispatch.ps1', tmp_path / 'dispatch-fixture.ps1',
+        # Keep execution in the disposable fixture: the durable host relaunches
+        # the canonical script, whose real-call gate must remain intact.
+        ("if ($IsLinux -and -not $env:DT_DISPATCH_DURABLE_CHILD) {", "if ($false) {"),
         ("if (-not $Live) { throw 'DISPATCH_LIVE_REQUIRED: model calls require -Live' }", '# Fixture copy: fake CLIs only.'),
         ("if (-not $Options['Live']) { throw 'DISPATCH_LIVE_REQUIRED: model calls require -Live' }", '# Fixture copy: fake CLIs only.'))
     source = tmp_path / 'source-state'

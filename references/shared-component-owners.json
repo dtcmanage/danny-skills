@@ -597,5 +597,8 @@
   "scripts/run-gate.ps1": {"consumers": [], "summary_token": "ship gate"},
   "scripts/tests/test-run-gate.ps1": {"consumers": [], "summary_token": "ship gate"},
   "scripts/lib/runtime-test-admission.ps1": {"consumers": ["dt-build"], "summary_token": "runtime test admission"},
-  "scripts/tests/test-runtime-admission.ps1": {"consumers": [], "summary_token": "runtime test admission"}
+  "scripts/tests/test-runtime-admission.ps1": {"consumers": [], "summary_token": "runtime test admission"},
+  "scripts/model-router/bench/auto_plan.py": {"consumers": [], "summary_token": "model router"},
+  "scripts/model-router/tests/test_auto_plan.py": {"consumers": [], "summary_token": "model router"},
+  "scripts/model-router/tests/test-bench-auto-plan.ps1": {"consumers": [], "summary_token": "model router"}
 }

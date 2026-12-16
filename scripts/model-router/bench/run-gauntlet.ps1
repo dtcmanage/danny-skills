@@ -41,7 +41,15 @@ if ($Dispatch) {
     exit 0
 }
 if (-not $StateDir) { throw 'Explicit StateDir is required.' }
+if (-not $Plan) {
+    . (Join-Path (Split-Path $PSScriptRoot -Parent) 'router-platform.ps1')
+    $Plan = & python3 (Join-Path $PSScriptRoot 'auto_plan.py') --state $StateDir --roster (Join-Path (Get-RouterSharedDir) 'roster.json') --known (Join-Path (Get-RouterStatePath) 'known-models.json')
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+}
 $arguments = @((Join-Path $PSScriptRoot 'gauntlet.py'), '--state', $StateDir)
 if ($Plan) { $arguments += @('--plan', $Plan) }
+. (Join-Path (Split-Path $PSScriptRoot -Parent) 'router-platform.ps1')
+$privateBank = Join-Path (Split-Path (Get-RouterStatePath) -Parent) 'bench-private-bank'
+$arguments += @('--private', $privateBank)
 & python3 @arguments
 exit $LASTEXITCODE
