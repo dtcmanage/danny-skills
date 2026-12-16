@@ -5,6 +5,22 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'router-common.ps1')
 . (Join-Path $PSScriptRoot 'resolve-model.ps1')
 
+function ConvertTo-RouterCanonicalContent {
+    param($Value)
+    if ($null -eq $Value) { return 'null' }
+    if ($Value -is [System.Array]) {
+        return '[' + ((@($Value | ForEach-Object { ConvertTo-RouterCanonicalContent $_ })) -join ',') + ']'
+    }
+    if ($Value -is [pscustomobject]) {
+        $names = [string[]]@($Value.PSObject.Properties.Name)
+        [Array]::Sort($names, [StringComparer]::Ordinal)
+        return '{' + ((@($names | ForEach-Object {
+            (ConvertTo-Json -InputObject $_ -Compress) + ':' + (ConvertTo-RouterCanonicalContent $Value.$_)
+        })) -join ',') + '}'
+    }
+    return ConvertTo-Json -InputObject $Value -Depth 40 -Compress
+}
+
 function Build-RouterCategoryProposal {
     param([Parameter(Mandatory)][object[]]$Ranking, [datetime]$Now = (Get-Date))
     Assert-RouterOwner -Action 'Roster proposal construction'
@@ -63,7 +79,7 @@ function Build-RouterCategoryProposal {
                     $currentContent.PSObject.Properties.Remove($field)
                 }
             }
-            if ($pending -and -not $pending.approved -and (ConvertTo-Json $pendingContent -Depth 40 -Compress) -cne (ConvertTo-Json $currentContent -Depth 40 -Compress)) { throw 'PROPOSAL_PENDING: review the existing proposal first.' }
+            if ($pending -and -not $pending.approved -and (ConvertTo-RouterCanonicalContent $pendingContent) -cne (ConvertTo-RouterCanonicalContent $currentContent)) { throw 'PROPOSAL_PENDING: review the existing proposal first.' }
         }
         $proposed.approved=$false; $proposed.approved_at=$null
         $proposed.generated_at=$Now.ToString('o')

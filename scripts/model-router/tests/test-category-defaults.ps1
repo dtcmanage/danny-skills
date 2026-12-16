@@ -151,6 +151,26 @@ try {
     Write-RouterJsonAtomic $path $proposal
     $board.first.effort='low'
     Assert (Build-RouterCategoryProposal -Ranking @($board)).changed 'second proposal after approval succeeds'
+    # C3: approve-tie followed by tier revoke/approve leaves tier keys after the tie.
+    $deep=$roster.jobs.'deep-thinker'
+    $fe=$deep.first_efforts; $be=$deep.backup_efforts
+    $deep.PSObject.Properties.Remove('first_efforts'); $deep.PSObject.Properties.Remove('backup_efforts')
+    $deep | Add-Member tie_evidence ([pscustomobject]@{tier='standard';run_id='fixture';bank_hash='fixture';approved_at='2026-12-01T00:00:00Z';configurations=[pscustomobject]@{candidate=[pscustomobject]@{model=$deep.first;effort='medium'};incumbent=[pscustomobject]@{model=$deep.backup;effort='low'}}})
+    $deep | Add-Member first_efforts $fe; $deep | Add-Member backup_efforts $be
+    Write-RouterJsonAtomic $path $roster
+    Remove-Item (Join-Path $temp 'roster-proposals/latest.json')
+    $board.first.effort='high'
+    $c3=Build-RouterCategoryProposal -Ranking @($board)
+    $approved=Read-RouterJsonObject $c3.proposal
+    # approve-roster removes and re-adds unchanged tie evidence, moving its key.
+    $tie=$approved.jobs.'deep-thinker'.tie_evidence
+    $approved.jobs.'deep-thinker'.PSObject.Properties.Remove('tie_evidence')
+    $approved.jobs.'deep-thinker' | Add-Member tie_evidence $tie
+    $approved.approved=$true; $approved.approved_at='2026-12-16T00:00:00Z'
+    Write-RouterJsonAtomic $path $approved
+    $board.first.effort='low'
+    Assert (Build-RouterCategoryProposal -Ranking @($board)).changed 'C3 reordered approved tie permits next proposal'
+    $roster.jobs.'deep-thinker'.PSObject.Properties.Remove('tie_evidence')
     Write-RouterJsonAtomic $path $roster
     Remove-Item (Join-Path $temp 'roster-proposals/latest.json') -ErrorAction SilentlyContinue
     $board.first.effort='high'
