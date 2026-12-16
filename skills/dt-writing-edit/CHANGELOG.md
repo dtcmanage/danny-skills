@@ -1,5 +1,7 @@
 # dt-writing-edit changelog
 
+- 0.4.22 (2026-12-16): Model router: per-category roster defaults and bench leaderboard page (M08)
+
 - 0.4.21 (2026-12-16): vendor-limits.ps1 gains -Weekly and observed_at_utc (bench spare-allowance gate)
 
 - 0.4.20 (2026-12-13): Fix shared Claude shipped-model discovery for adjacent IDs, version its parser cache, and use Haiku 5.5 for the fast Claude backup and mechanical escalation rung (AI-32).

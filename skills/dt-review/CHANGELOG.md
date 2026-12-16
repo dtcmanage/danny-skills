@@ -1,5 +1,7 @@
 # dt-review changelog
 
+- 1.19.21 (2026-12-16): Model router: per-category roster defaults and bench leaderboard page (M08)
+
 - 1.19.20 (2026-12-16): vendor-limits.ps1 gains -Weekly and observed_at_utc (bench spare-allowance gate)
 
 - 1.19.19 (2026-12-13): Preserve Claude router WAIT reason and resume deadlines before model/effort consumption or numbered-state changes; add isolated wait and successful fixed-lane invocation regressions.
