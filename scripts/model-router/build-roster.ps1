@@ -1,8 +1,66 @@
-param([Alias('Now')][datetime]$RouterBuildCliNow = (Get-Date), [Alias('Json')][switch]$RouterBuildCliJson)
+param([Alias('Now')][datetime]$RouterBuildCliNow = (Get-Date), [Alias('Json')][switch]$RouterBuildCliJson,
+    [Alias('RankingPath')][string]$RouterBuildCliRankingPath)
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'router-common.ps1')
 . (Join-Path $PSScriptRoot 'resolve-model.ps1')
+
+function Build-RouterCategoryProposal {
+    param([Parameter(Mandatory)][object[]]$Ranking, [datetime]$Now = (Get-Date))
+    Assert-RouterOwner -Action 'Roster proposal construction'
+    Use-RouterOutcomeMutex -StateDir (Get-RouterStateDir) -Action {
+        $current = (Read-RouterRoster).roster
+        $proposed = $current | ConvertTo-Json -Depth 40 | ConvertFrom-Json -Depth 40
+        if (-not $proposed.PSObject.Properties['categories']) { $proposed | Add-Member categories ([pscustomobject]@{}) }
+        $changes = @()
+        foreach ($board in $Ranking) {
+            if (-not $board.first) { continue } # No eligible default is advisory only.
+            $job = Get-RouterCategoryJob $board.category
+            $entry = $current.jobs.$job
+            $slots = Get-RouterEffectiveSlots -Entry $entry -Category $board.category
+            $old = [pscustomobject]@{first=$slots.first;first_effort=(Get-RouterTierEffort $entry first);backup=$slots.backup;backup_effort=(Get-RouterTierEffort $entry backup)}
+            if ($current.PSObject.Properties['categories'] -and $current.categories.PSObject.Properties[$board.category]) {
+                $categoryEntry = $current.categories.($board.category)
+                foreach ($slot in @('first','backup')) {
+                    if ($categoryEntry.PSObject.Properties[$slot] -and $categoryEntry.$slot -and $categoryEntry.PSObject.Properties["${slot}_effort"]) {
+                        $old.$slot=$categoryEntry.$slot; $old."${slot}_effort"=$categoryEntry."${slot}_effort"
+                    }
+                }
+            }
+            $next = [pscustomobject]@{first=$null;first_effort=$null;backup=$null;backup_effort=$null}
+            foreach ($pair in @(@('first','first'),@('backup','second'))) {
+                $slot=$pair[0]; $pick=$board.($pair[1])
+                if ($pick) { $next.$slot=$pick.model; $next."${slot}_effort"=$pick.effort }
+            }
+            $different = @($next.PSObject.Properties | Where-Object { -not $old.PSObject.Properties[$_.Name] -or $old.($_.Name) -cne $_.Value })
+            if ($different.Count) {
+                $proposed.categories | Add-Member -Force -NotePropertyName $board.category -NotePropertyValue $next
+                foreach ($slot in @('first','backup')) {
+                    $changes += [pscustomobject]@{job=$job;slot=$slot;category=$board.category;from=$old.$slot;to=$next.$slot;evidence='Saved leaderboard ranking; pending shadow review';current=$old;proposed=$next}
+                }
+            }
+        }
+        if (-not $changes.Count) { return [pscustomobject]@{changed=$false;proposal=$null} }
+        $proposed.approved=$false; $proposed.approved_at=$null
+        $proposed.generated_at=$Now.ToString('o')
+        $proposed | Add-Member -Force -NotePropertyName changes -NotePropertyValue $changes
+        $proposed | Add-Member -Force -NotePropertyName dimension_framework -NotePropertyValue provisional
+        $proposed | Add-Member -Force -NotePropertyName status -NotePropertyValue pending
+        $proposed | Add-Member -Force -NotePropertyName approver_role -NotePropertyValue router-master
+        $dir=Join-Path (Get-RouterStateDir) 'roster-proposals'
+        [IO.Directory]::CreateDirectory($dir) | Out-Null
+        $path=Join-Path $dir ($Now.ToString('yyyy-MM-ddTHHmmssfffffff') + '-categories.json')
+        $reportPath=[IO.Path]::ChangeExtension($path, '.md')
+        $lines=@('# Category defaults proposal', '', 'Pending router-master review. First leaderboard refresh remains in shadow until Danny approves its report.', '', 'Dimension framework: provisional.', '')
+        foreach ($change in @($changes | Group-Object category | ForEach-Object { $_.Group[0] })) {
+            $lines += "$($change.category): 1st $($change.proposed.first) (effort $($change.proposed.first_effort)); 2nd $($change.proposed.backup) (effort $($change.proposed.backup_effort))."
+        }
+        [IO.File]::WriteAllText($reportPath, ($lines -join "`n"), [Text.UTF8Encoding]::new($false))
+        Write-RouterJsonAtomic -Path $path -Value $proposed
+        Write-RouterJsonAtomic -Path (Join-Path $dir 'latest.json') -Value ([pscustomobject]@{proposal=$path;report=$reportPath})
+        return [pscustomobject]@{changed=$true;proposal=$path;report=$reportPath}
+    }
+}
 
 function Get-RouterProposalVendor {
     param([string]$Model)
@@ -635,7 +693,8 @@ function Invoke-RouterTriggeredComparison {
 }
 
 function Build-RouterRosterProposal {
-    param([datetime]$Now = (Get-Date), [scriptblock]$BenchInvoker)
+    param([datetime]$Now = (Get-Date), [scriptblock]$BenchInvoker, [object[]]$Ranking)
+    if ($PSBoundParameters.ContainsKey('Ranking')) { return Build-RouterCategoryProposal -Ranking $Ranking -Now $Now }
     Assert-RouterOwner -Action 'Roster proposal construction'
     $notification = [pscustomobject]@{ alert=$null }
     $staged = Use-RouterOutcomeMutex -StateDir (Get-RouterStateDir) -Action { Build-RouterRosterProposalLocked -Now $Now -Notification $notification -StageOnly }
@@ -657,6 +716,8 @@ function Build-RouterRosterProposal {
 }
 
 if ($MyInvocation.InvocationName -ne '.') {
-    $result = Build-RouterRosterProposal -Now $RouterBuildCliNow
+    $result = if ($RouterBuildCliRankingPath) {
+        Build-RouterRosterProposal -Ranking @(Get-Content -LiteralPath $RouterBuildCliRankingPath -Raw | ConvertFrom-Json -Depth 50) -Now $RouterBuildCliNow
+    } else { Build-RouterRosterProposal -Now $RouterBuildCliNow }
     if ($RouterBuildCliJson) { $result | ConvertTo-Json -Compress -Depth 30 } else { $result }
 }

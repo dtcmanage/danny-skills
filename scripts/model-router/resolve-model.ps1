@@ -128,6 +128,19 @@ function Resolve-RouterRosterPick {
     $effective = Get-RouterEffectiveSlots -Entry $entry -Category $Category
     $first = [pscustomobject]@{ model=$effective.first; vendor=$effective.first_vendor; effort=$(Get-RouterTierEffort -Entry $entry -Slot first -Difficulty $Difficulty) }
     $backup = if ($null -ne $effective.backup) { [pscustomobject]@{ model=$effective.backup; vendor=$effective.backup_vendor; effort=$(Get-RouterTierEffort -Entry $entry -Slot backup -Difficulty $Difficulty) } } else { $null }
+    if ($Read.roster.PSObject.Properties['categories']) {
+        $categoryEntry = $Read.roster.categories.PSObject.Properties[$Category]
+        if ($categoryEntry -and $categoryEntry.Value) {
+            foreach ($slot in @('first','backup')) {
+                $model = $categoryEntry.Value.PSObject.Properties[$slot]
+                $effort = $categoryEntry.Value.PSObject.Properties["${slot}_effort"]
+                if ($model -and $model.Value -and $effort) {
+                    $pick = [pscustomobject]@{model=$model.Value;vendor=$(if ($model.Value -like 'claude-*') {'claude'} elseif ($model.Value -like 'gemini-*') {'google'} else {'codex'});effort=$effort.Value}
+                    if ($slot -eq 'first') { $first = $pick } else { $backup = $pick }
+                }
+            }
+        }
+    }
     $quotaWait = $false
     $chosen = $first
     $other = $backup
