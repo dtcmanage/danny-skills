@@ -29,7 +29,7 @@ def test_selection_and_ledger(vendor):
     result = panel.grade(TASK, 'answer', vendor)
     assert result['score'] == 0.8
     assert {r['vendor'] for r in seen} == set(panel.judges) - {vendor}
-    assert all(r['role'] == 'judge' and r['model'] != panel.judges[vendor] for r in panel.calls)
+    assert all(r['role'] == 'judge' and r['vendor'] != vendor for r in panel.calls)
 
 
 def test_blinding_delimiters_and_order():
@@ -59,14 +59,14 @@ def test_offsets():
     panel = JudgePanel(lambda r: reply({'claude': 1, 'codex': 0.8, 'google': 0.6}[r['vendor']]))
     anchors = [{'task': TASK, 'answer': '', 'vendor': 'claude'}] * 10
     calibration = panel.calibrate(anchors)
-    assert calibration['offsets'] == pytest.approx({'claude': 0.2, 'codex': 0, 'google': -0.2})
-    assert not calibration['advisory']
-    assert panel.grade(TASK, '', 'claude', calibration=calibration)['score'] == pytest.approx(0.8)
-    assert len(panel.calls) == 32
+    assert calibration['offsets'] == pytest.approx({'claude': 0.1, 'codex': -0.1})
+    assert calibration['advisory']
+    assert panel.grade(TASK, '', 'claude', calibration=calibration)['score'] == pytest.approx(0.9)
+    assert len(panel.calls) == 21
     answers = [{'id': str(i), 'vendor': ['claude', 'codex', 'google'][i % 3]} for i in range(90)]
     selected = anchor_indices(answers, 'seed')
     assert len(selected) == 9
-    assert {answers[i]['vendor'] for i in selected} == set(panel.judges)
+    assert {answers[i]['vendor'] for i in selected} == {'claude', 'codex', 'google'}
     reversed_answers = answers[::-1]
     assert {answers[i]['id'] for i in selected} == {reversed_answers[i]['id'] for i in anchor_indices(reversed_answers, 'seed')}
 
@@ -74,8 +74,8 @@ def test_offsets():
 @pytest.mark.parametrize('disagreements,advisory', [(3, False), (4, True)])
 def test_agreement_boundary(disagreements, advisory):
     calls = iter([reply(s) for i in range(20) for s in
-                  ((0.8, 0.2, 0.5) if i < disagreements and i % 2 == 0 else
-                   (0.2, 0.8, 0.5) if i < disagreements else (1, 1, 1))])
+                  ((0.8, 0.2) if i < disagreements and i % 2 == 0 else
+                   (0.2, 0.8) if i < disagreements else (1, 1))])
     panel = JudgePanel(lambda _: next(calls))
     result = panel.calibrate([{'task': TASK, 'answer': '', 'vendor': 'google'}] * 20)
     assert result['agreement'] == (20 - disagreements) / 20
@@ -233,7 +233,7 @@ def test_fraction_offsets_remain_exact():
     from fractions import Fraction
     panel = JudgePanel(lambda r: reply(1 if r['vendor'] == 'claude' else 0))
     calibration = panel.calibrate([{'task': TASK, 'answer': '', 'vendor': 'google'}])
-    assert calibration['offsets']['claude'] == Fraction(2, 3)
+    assert calibration['offsets']['claude'] == Fraction(1, 2)
     assert isinstance(calibration['offsets']['claude'], Fraction)
 
 
@@ -354,13 +354,14 @@ def test_suffix_conflict(tmp_path, monkeypatch):
     assert result['detail'] == 'Unsupported Antigravity request'
 
 
-def test_default_google_judge_effort_record():
+def test_default_judge_panel_excludes_google():
     seen = []
     def dispatch(request):
         seen.append(request)
         return reply(1)
     panel = JudgePanel(dispatch)
-    panel._score('google', TASK, '')
-    assert seen[0]['model'] == 'gemini-4-neon-xhigh'
-    assert seen[0]['effort'] == 'xhigh'
-    assert panel.calls[0]['effort'] == 'xhigh'
+    panel.grade(TASK, '', 'claude')
+    assert set(panel.judges) == {'claude', 'codex'}
+    assert seen[0]['vendor'] == 'codex'
+    assert seen[0]['effort'] == 'high'
+    assert panel.calls[0]['effort'] == 'high'

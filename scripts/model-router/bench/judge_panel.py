@@ -1,4 +1,4 @@
-"""Injected three-vendor judging, calibration, and conservative advisory gate."""
+"""Injected cross-vendor judging, calibration, and conservative advisory gate."""
 from __future__ import annotations
 
 import json
@@ -12,7 +12,7 @@ from typing import Any, Callable
 from bench_engine import judge_score, ranked_order
 from bench_ledger import per_call_record
 
-DEFAULT_JUDGES = {'claude': 'claude-fable-5-1', 'codex': 'gpt-6-astra', 'google': 'gemini-4-neon-xhigh'}
+DEFAULT_JUDGES = {'claude': 'claude-fable-5-1', 'codex': 'gpt-6-astra'}
 
 
 class JudgePanel:
@@ -23,8 +23,8 @@ class JudgePanel:
                  model_names: tuple[str, ...] = (), effort: str = 'high', prices: dict[str, Any] | None = None) -> None:
         self.prices = prices or {}
         self.judges = dict(DEFAULT_JUDGES if judges is None else judges)
-        if set(self.judges) != set(DEFAULT_JUDGES) or len(set(self.judges.values())) != 3:
-            raise ValueError('Three distinct vendor judges required')
+        if set(self.judges) != set(DEFAULT_JUDGES) or len(set(self.judges.values())) != 2:
+            raise ValueError('Distinct Claude and Codex judges required')
         self.judge_call, self.seed, self.effort = judge_call, seed, effort
         self.names = tuple(self.judges.values()) + model_names + (
             'Astra', 'Gemini Neon', 'Google',
@@ -33,7 +33,7 @@ class JudgePanel:
         self.signals: list[dict[str, Any]] = []
 
     def select(self, vendor: str) -> list[str]:
-        if vendor not in self.judges:
+        if vendor not in ('claude', 'codex', 'google'):
             raise ValueError('Unknown contender vendor')
         return [v for v in self.judges if v != vendor]
 
@@ -99,8 +99,9 @@ class JudgePanel:
         if disagreement > Fraction(3, 10):
             self.signals.append({'task_id': task.get('id'), 'signal': 'rubric_disagreement',
                                  'difference': float(disagreement)})
-        score = sum(corrected.values()) / 2
+        score = sum(corrected.values()) / len(corrected)
         return {'status': 'ok', 'score': float(score), 'passed': score >= Fraction(str(task['rubric']['threshold'])),
+                'single_judge': len(scores) == 1,
                 'judges': {v: float(x) for v, x in scores.items()}, 'corrected': {v: float(x) for v, x in corrected.items()},
                 'advisory': (calibration or {}).get('advisory', True)}
 
@@ -110,17 +111,17 @@ class JudgePanel:
         if not rows or any(x is None for row in rows for x in row.values()):
             return {'status': 'paused', 'advisory': True, 'offsets': {}}
         means = {v: sum(row[v] for row in rows) / len(rows) for v in self.judges}
-        mean = sum(means.values()) / 3
+        mean = sum(means.values()) / len(means)
         offsets = {v: value - mean for v, value in means.items()}
         agreed = 0
         for anchor, row in zip(anchors, rows):
             threshold = Fraction(str(anchor['task']['rubric']['threshold']))
             votes = [row[v] - offsets[v] >= threshold for v in self.select(anchor['vendor'])]
-            agreed += votes[0] == votes[1]
+            agreed += len(votes) > 1 and len(set(votes)) == 1
         agreement = agreed / len(rows)
         return {'status': 'ok', 'offsets': offsets, 'reported_offsets': {v: float(x) for v, x in offsets.items()}, 'agreement': agreement,
                 'advisory': agreement < 0.85, 'anchor_count': len(rows),
-                'correction': 'Subtract judge mean minus three-judge panel mean',
+                'correction': 'Subtract judge mean minus panel mean',
                 'framework_state': 'provisional'}
 
 

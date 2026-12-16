@@ -67,10 +67,10 @@ def test_concurrency_judging_and_auto(tmp_path, monkeypatch):
     assert maxima == {'claude': 2, 'codex': 2, 'google': 2}
     answers = [r for r in result['calls'] if r['role'] == 'answer']
     judges = [r for r in result['calls'] if r['role'] == 'judge']
-    assert len(answers) == 18 and len(judges) == 21
+    assert len(answers) == 15 and len(judges) == 6
     assert all(r['model'] == g.JudgePanel(reply).judges[r['vendor']] for r in judges)
     assert all(r['task_id'] == 'a' for r in judges)
-    assert len(result['outcomes']) == 18
+    assert len(result['outcomes']) == 15
     assert result['queued'] == 0
     assert not list(tmp_path.glob('runs/*/call-*'))
 
@@ -160,7 +160,7 @@ def test_judge_failure_pauses_and_resumes(tmp_path):
     runner = g.Runner(tmp_path, dispatch=fail, gate=gate)
     for i in range(3):
         result = runner.tick(one() if i == 0 else None)
-        assert result['queued'] == 3
+        assert result['queued'] == 1
         saved = json.loads((tmp_path/'queue.json').read_text())
         assert len(saved['judgments']) == 1
         assert next(iter(saved['judgments'].values()))['status'] == 'paused'
@@ -169,20 +169,20 @@ def test_judge_failure_pauses_and_resumes(tmp_path):
     result = runner.tick()
     assert result['queued'] == 0
     assert result['outcomes'][0]['grade']['status'] == 'ok'
-    assert all(a['status'] == 'complete' for a in json.loads((tmp_path/'queue.json').read_text())['judgments'].values())
+    assert json.loads((tmp_path/'queue.json').read_text())['judgments'] == {}
 
 
-@pytest.mark.parametrize('vendor', g.VENDORS)
+@pytest.mark.parametrize('vendor', ['claude', 'codex'])
 def test_other_vendor_and_windows(tmp_path, vendor):
     runner = g.Runner(tmp_path, dispatch=reply, gate=lambda v, **kw: {'decision': 'start' if v == vendor else 'queued', 'reason': 'within_window' if v == vendor else 'outside_window'})
     result = runner.tick(one(vendor))
-    assert [c['vendor'] for c in result['calls']] == [vendor, vendor]
-    assert result['queued'] == 2
+    assert [c['vendor'] for c in result['calls']] == [vendor]
+    assert result['queued'] == 1
     saved = json.loads((tmp_path/'queue.json').read_text())
-    assert {i['vendor'] for i in saved['queue']} == set(g.VENDORS) - {vendor}
+    assert {i['vendor'] for i in saved['queue']} == set(runner.panel.judges) - {vendor}
     runner.gate = gate
     result = runner.tick()
-    assert {c['vendor'] for c in result['calls']} == set(g.VENDORS) - {vendor}
+    assert {c['vendor'] for c in result['calls']} == set(runner.panel.judges) - {vendor}
 
 
 @pytest.mark.parametrize('failure,expected', [('identity','identity'), ('transport','timeout'), ('quota','rate_limit'), ('timeout','timeout'), ('other','cli_error'), (TimeoutError(),'timeout'), (subprocess.TimeoutExpired('fake',1),'timeout'), (ValueError(),'cli_error')])
@@ -235,8 +235,8 @@ def test_gate_once_per_wakeup(tmp_path):
 
 def test_panel_effort_and_names(tmp_path):
     runner = g.Runner(tmp_path, dispatch=reply, gate=gate, model_names=('unusualcontender',))
-    runner.panel.judges['google'] = 'custom-low'
-    assert runner.judge_request('google', task(), 'answer')['effort'] == 'low'
+    runner.panel.judges['codex'] = 'custom-low'
+    assert runner.judge_request('codex', task(), 'answer')['effort'] == 'low'
     assert 'unusualcontender' not in runner.panel.prompt({}, ['unusualcontender'])
 
 
@@ -282,7 +282,7 @@ def test_judges_dispatch_before_answers(tmp_path, monkeypatch):
     dispatch = reply
     monkeypatch.setattr(g, 'grade_answer', lambda *a: {'status':'pass'})
     g.Runner(tmp_path, dispatch=dispatch, gate=gate).tick(one('codex', 'exact'))
-    assert order[:2] == ['judge', 'judge']
+    assert order[:2] == ['judge', 'answer']
 
 
 def test_plan_saved_before_dispatch(tmp_path):
@@ -304,7 +304,7 @@ def test_grading_failure_keeps_results_without_spend(tmp_path, monkeypatch):
     result = runner.tick(one())
     assert len([o for o in result['outcomes'] if o.get('failure_category') == 'grading']) == 1
     groups = json.loads((tmp_path / 'queue.json').read_text())['judgments']
-    assert all(len(a['results']) >= 2 for a in groups.values())
+    assert all(len(a['results']) == 1 for a in groups.values())
     assert runner.tick()['calls'] == []
     assert runner.tick()['outcomes'] == []
 
@@ -343,20 +343,18 @@ def test_gate_exception_drains_completed_calls(tmp_path, monkeypatch):
     assert len(report['calls']) == 2
 
 
-def test_calibration_queued_and_versions(tmp_path):
+def test_google_unreadable_judging_and_versions(tmp_path):
     def blocked(v, **kw):
-        return {'decision': 'queued', 'reason': 'unreadable'} if v == 'google' else gate(v, **kw)
+        return {'decision': 'queued', 'reason': 'allowance_unreadable'} if v == 'google' else gate(v, **kw)
     runner = g.Runner(tmp_path, dispatch=lambda r: {**reply(r), 'cli_version': 'fixture-1'}, gate=blocked)
-    first = runner.tick(one())
-    assert first['queued'] == 3
-    assert all(c['role'] == 'answer' for c in first['calls'])
-    assert all(c['cli_version'] == 'fixture-1' for c in first['calls'])
-    runner.gate = gate
-    result = runner.tick()
-    assert result['calibration']['a']['anchor_count'] == 1
-    assert result['calibration']['a']['status'] == 'ok'
-    assert {c['vendor'] for c in result['calls']} == set(g.VENDORS)
-    assert result['calls'][0]['cli_version'] == 'fixture-1'
+    result = runner.tick(one())
+    assert result['queued'] == 0
+    assert [c['vendor'] for c in result['calls']] == ['claude', 'codex']
+    assert result['outcomes'][0]['grade']['single_judge'] is True
+    assert result['outcomes'][0]['grade']['score'] == 1
+    assert all(c['cli_version'] == 'fixture-1' for c in result['calls'])
+    assert result['calibration'] == {}
+    assert runner.tick()['calls'] == []
 
 
 def test_completion_lock_and_timeout():
@@ -396,15 +394,13 @@ function Complete-BenchDispatch {
     assert json.loads((tmp_path / 'blocks.json').read_text()) == {'claude': True, 'codex': True}
 
 
-def test_calibration_exception_writes_report(tmp_path, monkeypatch):
+def test_no_own_vendor_calibration(tmp_path, monkeypatch):
     def fail(*args):
-        raise ValueError('calibration fixture')
+        raise AssertionError('own-vendor calibration must stay suspended')
     monkeypatch.setattr(g.JudgePanel, 'calibrate', fail)
-    runner = g.Runner(tmp_path, dispatch=reply, gate=gate)
-    report = runner.tick(one())
-    assert report['calibration']['a'] == {'status': 'failed', 'cause': 'ValueError: calibration fixture'}
+    report = g.Runner(tmp_path, dispatch=reply, gate=gate).tick(one())
+    assert report['calibration'] == {}
     assert json.loads(next(tmp_path.glob('runs/*/report.json')).read_text()) == report
-    assert runner.tick()['calls'] == []
 
 
 def test_google_unreadable_preserves_auto_results(tmp_path, monkeypatch):
@@ -413,12 +409,12 @@ def test_google_unreadable_preserves_auto_results(tmp_path, monkeypatch):
         return {'decision': 'queued', 'reason': 'allowance_unreadable'} if v == 'google' else gate(v, **kw)
     runner = g.Runner(tmp_path, dispatch=reply, gate=blocked)
     report = runner.tick(one() + one(grader='exact'))
-    assert len(report['calls']) == 2
-    assert all(c['role'] == 'answer' for c in report['calls'])
-    assert len(report['outcomes']) == 1
+    assert len(report['calls']) == 3
+    assert Counter(c['role'] for c in report['calls']) == {'answer': 2, 'judge': 1}
+    assert len(report['outcomes']) == 2
     assert report['calibration'] == {}
     runner.gate = gate
-    assert len(runner.tick()['calls']) == 3
+    assert runner.tick()['calls'] == []
 
 
 def test_completion_lock_timeout_preserves_paid_answer(tmp_path):
@@ -475,3 +471,92 @@ def test_call_log_version_and_content_hash(tmp_path):
     lines = [json.loads(line) for path in tmp_path.glob('runs/*/per-calls.jsonl') for line in path.read_text().splitlines()]
     assert lines and all(row['cli_version'] == 'fake-1' for row in lines)
     assert all(row['task_version'] == task_version(Path(task()['path'])) for row in lines)
+
+
+@pytest.mark.parametrize('vendor', ['claude', 'codex'])
+def test_single_judge_durable_ledger_with_google_unreadable(tmp_path, vendor):
+    def window(v, **kw):
+        return decide(v, running=kw['running'], now=NOW, reader=lambda name: {
+            'vendor': name, 'left_percent': None if name == 'google' else 30,
+            'observed_at_utc': NOW.isoformat(),
+            'resets_at_utc': (NOW + timedelta(hours=3)).isoformat()})
+    queue = one(vendor)
+    queue[0]['anchor'] = True  # Even legacy anchor flags cannot request own-vendor judging.
+    report = g.Runner(tmp_path, dispatch=reply, gate=window).tick(queue)
+    other = ({'claude', 'codex'} - {vendor}).pop()
+    assert report['queued'] == 0
+    assert [c['vendor'] for c in report['calls']] == [vendor, other]
+    grade = report['outcomes'][0]['grade']
+    assert grade['single_judge'] is True and grade['judges'] == {other: 1}
+    assert grade['score'] == 1 and grade['passed']
+    ledger = [json.loads(line) for line in next(tmp_path.glob('runs/*/per-calls.jsonl')).read_text().splitlines()]
+    assert [r for r in ledger if r['role'] == 'judge'][0]['single_judge'] is True
+    assert ledger == report['calls']
+
+
+@pytest.mark.parametrize('vendor', ['claude', 'codex'])
+@pytest.mark.parametrize('guard', ['outside_window', 'vendor_blocked', 'safety_margin',
+                                  'below_start_threshold', 'stale_reading', 'reset_expired',
+                                  'reset_unreadable', 'allowance_unreadable'])
+def test_judge_window_guards_and_resume(tmp_path, vendor, guard):
+    other = ({'claude', 'codex'} - {vendor}).pop()
+    def window(v, **kw):
+        reading = {'vendor': v, 'left_percent': 30,
+                   'observed_at_utc': NOW.isoformat(),
+                   'resets_at_utc': (NOW + timedelta(hours=3)).isoformat()}
+        if v == 'google':
+            reading['left_percent'] = None
+        if v == other:
+            reading.update({
+                'outside_window': {'resets_at_utc': (NOW + timedelta(hours=19)).isoformat()},
+                'vendor_blocked': {'blocked': True},
+                'safety_margin': {'left_percent': 7},
+                'below_start_threshold': {'left_percent': 15},
+                'stale_reading': {'observed_at_utc': (NOW - timedelta(hours=3)).isoformat()},
+                'reset_expired': {'resets_at_utc': NOW.isoformat()},
+                'reset_unreadable': {'resets_at_utc': None},
+                'allowance_unreadable': {'left_percent': None},
+            }[guard])
+        result = decide(v, running=kw['running'], now=NOW, reader=lambda _: reading)
+        if v == other:
+            assert result['reason'] == guard
+        return result
+    runner = g.Runner(tmp_path, dispatch=reply, gate=window)
+    report = runner.tick(one(vendor))
+    assert [c['vendor'] for c in report['calls']] == [vendor]
+    assert report['queued'] == 1 and report['outcomes'] == []
+    runner.gate = gate
+    resumed = runner.tick()
+    assert [c['vendor'] for c in resumed['calls']] == [other]
+    assert resumed['queued'] == 0 and resumed['outcomes'][0]['grade']['single_judge']
+
+
+@pytest.mark.parametrize('grader', ['rubric', 'judged'])
+def test_neon_restricted_in_new_and_saved_queue(tmp_path, grader):
+    assert one('google', grader) == []
+    legacy = {**one()[0], 'vendor': 'google', 'model': 'gemini-4-neon-xhigh',
+              'task': task(grader=grader)}
+    saved = {'queue': [legacy], 'stale_since': {}, 'judgments': {}}
+    (tmp_path / 'queue.json').write_text(json.dumps(saved))
+    report = g.Runner(tmp_path, dispatch=reply, gate=gate).tick()
+    assert report['calls'] == [] and report['queued'] == 0
+
+
+def test_neon_automatic_grading_only(tmp_path, monkeypatch):
+    monkeypatch.setattr(g, 'grade_answer', lambda *a: {'status': 'pass'})
+    report = g.Runner(tmp_path, dispatch=reply, gate=gate).tick(one('google', 'exact'))
+    assert [(c['vendor'], c['role']) for c in report['calls']] == [('google', 'answer')]
+    assert report['outcomes'][0]['grade']['status'] == 'pass'
+
+
+def test_legacy_judge_queue_excludes_google_and_own_vendor(tmp_path):
+    item = one()[0]
+    group = {'vendor': 'claude', 'answer': 'paid answer', 'task': item['task'],
+             'anchor': True, 'expected': list(g.VENDORS), 'results': {}}
+    saved = {'queue': [{**item, 'purpose': 'judge', 'vendor': v, 'model': 'legacy'} for v in g.VENDORS],
+             'stale_since': {}, 'judgments': {item['answer_id']: group}}
+    (tmp_path / 'queue.json').write_text(json.dumps(saved))
+    report = g.Runner(tmp_path, dispatch=reply, gate=gate).tick()
+    assert [c['vendor'] for c in report['calls']] == ['codex']
+    assert report['outcomes'][0]['grade']['single_judge'] is True
+    assert report['queued'] == 0
