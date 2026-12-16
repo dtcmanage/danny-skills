@@ -9,6 +9,31 @@ from pathlib import Path
 from typing import Any
 
 from gauntlet import stale
+from review import task_folders
+
+
+def load_gauntlet(state: Path, tasks: Path | None = None) -> dict[str, Any]:
+    """Read completed tick reports, using their write times as completion times."""
+    tasks = tasks or Path(__file__).parent / 'tasks'
+    categories = {}
+    for folder, _ in task_folders(tasks).values():
+        task = json.loads((folder / 'task.json').read_text())
+        categories[task['id']] = task['category']
+    stamps = {}
+    latest = {}
+    newest = -1
+    for path in state.glob('runs/*/report.json'):
+        report = json.loads(path.read_text())
+        completed = path.stat().st_mtime
+        if completed > newest:
+            newest, latest = completed, report
+        for call in report.get('calls', []):
+            category = categories.get(call.get('task_id'))
+            if category is not None:
+                stamps[category] = max(stamps.get(category, completed), completed)
+    return {'stale_standings': latest.get('stale_standings', []),
+            'category_completed': {c: datetime.fromtimestamp(t, timezone.utc).isoformat()
+                                   for c, t in stamps.items()}}
 
 
 def render_page(ledger: list[dict[str, Any]], rankings: list[dict[str, Any]],
@@ -37,16 +62,8 @@ def render_page(ledger: list[dict[str, Any]], rankings: list[dict[str, Any]],
             for key, title in [('first', '1st'), ('second', '2nd')]:
                 pick = board.get(key)
                 marks.append(title + ': ' + e(f"{pick['model']} ({pick.get('effort')})" if pick else 'unavailable'))
-            stamps = []
-            for record in (gauntlet or {}).get('queue', []):
-                if record.get('task', {}).get('category') != board['category']:
-                    continue
-                try:
-                    parsed = datetime.fromisoformat(record['last_run'])
-                    stamps.append(parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc))
-                except (KeyError, TypeError, ValueError):
-                    continue
-            stamp = max(stamps).isoformat() if stamps else board.get('last_run') or board.get('generated_at')
+            stamp = ((gauntlet or {}).get('category_completed', {}).get(board['category'])
+                     if gauntlet is not None else board.get('last_run') or board.get('generated_at'))
             age = 'unknown'
             if stamp:
                 try:
@@ -99,7 +116,7 @@ def main() -> None:
     for name in ('ledger', 'ranking', 'community', 'output'):
         parser.add_argument('--' + name, required=True, type=Path)
     parser.add_argument('--overall', type=Path)
-    parser.add_argument('--gauntlet', type=Path, help='Saved M05 queue state (queue last_run) or report.json (stale_standings)')
+    parser.add_argument('--gauntlet', type=Path, help='M05 gauntlet state folder (completed runs and stale standings)')
     args = parser.parse_args()
     ranking = json.loads(args.ranking.read_text())
     if isinstance(ranking, dict):
@@ -107,7 +124,7 @@ def main() -> None:
     render_page([json.loads(line) for line in args.ledger.read_text().splitlines() if line.strip()],
                 ranking, json.loads(args.community.read_text()), args.output,
                 overall=json.loads(args.overall.read_text()) if args.overall else None,
-                gauntlet=json.loads(args.gauntlet.read_text()) if args.gauntlet else None)
+                gauntlet=load_gauntlet(args.gauntlet) if args.gauntlet else None)
 
 
 if __name__ == '__main__':

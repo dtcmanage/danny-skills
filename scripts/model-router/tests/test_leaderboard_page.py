@@ -4,14 +4,35 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'bench'))
 from leaderboard_page import render_page
+
+
+def load_gauntlet(*args):
+    from leaderboard_page import load_gauntlet as load
+    return load(*args)
 from gauntlet import build_jobs, answer_queue
 
 
-def saved_queue(category):
-    return answer_queue(build_jobs([dict(model='fixture', vendor='codex', effort='low',
-        last_run='2026-12-15T00:00:00Z')], [category]),
-        [dict(category=category, prompt='fixture', task_id='t1')])
-
+def completed_state(tmp_path, category, days=1):
+    import json
+    import os
+    import gauntlet as g
+    task = dict(id=category, version=1, category=category, prompt='fixture',
+                grader='exact', path='/synthetic')
+    bank = tmp_path / ('bank-' + category)
+    folder = bank / category
+    folder.mkdir(parents=True)
+    (folder / 'task.json').write_text(json.dumps(task))
+    state = tmp_path / ('state-' + category)
+    jobs = g.build_jobs([dict(model='fixture', vendor='codex', effort='low')], [category])
+    report = g.Runner(state,
+        dispatch=lambda r: dict(status='ok', answer='fixture', usage=dict(input=1, output=1)),
+        gate=lambda v, **kw: dict(decision='continue' if kw['running'] else 'start',
+                                  reason='within_window')).tick(g.answer_queue(jobs, [task]))
+    assert report['queued'] == 0 and report['calls']
+    stamp = datetime(2026, 12, 16-days, tzinfo=timezone.utc).timestamp()
+    for path in state.glob('runs/*/report.json'):
+        os.utime(path, (stamp, stamp))
+    return state, bank
 
 
 def test_ledger_age_and_crash_inputs(tmp_path):
@@ -23,7 +44,7 @@ def test_ledger_age_and_crash_inputs(tmp_path):
                 overall=dict(models=[dict(model='overall-only')]))
     assert 'href="#model-1"' in target.read_text()
     assert 'Data age: unknown' in target.read_text()
-    render_page([], [board], {}, target, now=now, gauntlet=dict(queue=saved_queue('writing')))
+    render_page([], [board], {}, target, now=now, gauntlet=load_gauntlet(*completed_state(tmp_path, 'writing')))
     assert 'Data age: 1 days' in target.read_text()
 
 
@@ -70,7 +91,7 @@ def test_structured_views_and_ledger_age(tmp_path):
                  second=dict(model='a', effort='low'), models=[a, b])
     target = tmp_path / 'page.html'
     render_page([],
-                [board], {}, target, gauntlet=dict(queue=saved_queue('coding')), overall=dict(models=[dict(a, score=10), dict(b, score=1)]),
+                [board], {}, target, gauntlet=load_gauntlet(*completed_state(tmp_path, 'coding')), overall=dict(models=[dict(a, score=10), dict(b, score=1)]),
                 now=datetime(2026, 12, 16, tzinfo=timezone.utc))
     soup = BeautifulSoup(target.read_text(), 'html.parser')
     assert [t.text for t in soup.select('[role=tab]')] == ['Overall', 'coding', 'Speed', 'Token use', 'Class tag']
@@ -124,3 +145,50 @@ for(const [value,expected] of [['open',[false,true]],['closed',[true,false]],[''
 }
 """
     subprocess.run(['node', '-e', harness], check=True, timeout=10)
+
+def test_completed_categories_and_missing_runs(tmp_path, monkeypatch):
+    import json
+    import os
+    from bs4 import BeautifulSoup
+    state, bank = completed_state(tmp_path, 'writing', 2)
+    other, other_bank = completed_state(tmp_path, 'coding', 1)
+    import shutil
+    shutil.copytree(other_bank / 'coding', bank / 'coding')
+    shutil.copytree(next(other.glob('runs/*')), state / 'runs' / 'newest')
+    newest = state / 'runs/newest/report.json'
+    report = json.loads(newest.read_text())
+    report['stale_standings'] = ['fixture']
+    newest.write_text(json.dumps(report))
+    stamp = datetime(2026, 12, 15, tzinfo=timezone.utc).timestamp()
+    os.utime(newest, (stamp, stamp))
+    boards = [dict(category=c, first=None, second=None, models=[dict(model='fixture')])
+              for c in ('writing', 'coding', 'unknown')]
+    target = tmp_path / 'ages.html'
+    render_page([], boards, {}, target, gauntlet=load_gauntlet(state, bank),
+                now=datetime(2026, 12, 16, tzinfo=timezone.utc))
+    sections = BeautifulSoup(target.read_text(), 'html.parser').select('section')[1:4]
+    assert all(text in section.text for text, section in
+               zip(['Data age: 2 days', 'Data age: 1 days', 'Data age: unknown'], sections))
+    assert all('STALE' in section.text for section in sections)
+    assert load_gauntlet(tmp_path / 'missing', bank)['category_completed'] == {}
+    # Unknown task IDs never fabricate category freshness.
+    assert load_gauntlet(state, other_bank)['category_completed'].keys() == {'coding'}
+
+    # Exercise the CLI with the same completed producer state and task-bank helper.
+    import leaderboard_page as page
+    from review import task_folders
+    monkeypatch.setattr(page, 'task_folders', lambda _: task_folders(bank))
+    for name, data in [('ledger', ''), ('ranking', json.dumps(boards)), ('community', '{}')]:
+        (tmp_path / name).write_text(data)
+    monkeypatch.setattr(sys, 'argv', ['leaderboard_page', '--ledger', str(tmp_path / 'ledger'),
+        '--ranking', str(tmp_path / 'ranking'), '--community', str(tmp_path / 'community'),
+        '--output', str(target), '--gauntlet', str(state)])
+    monkeypatch.setattr(page, 'datetime', type('Clock', (), {
+        'now': staticmethod(lambda tz: datetime(2026, 12, 16, tzinfo=tz)),
+        'fromtimestamp': staticmethod(datetime.fromtimestamp),
+        'fromisoformat': staticmethod(datetime.fromisoformat)}))
+    page.main()
+    sections = BeautifulSoup(target.read_text(), 'html.parser').select('section')[1:4]
+    assert 'Data age: 2 days' in sections[0].text
+    assert 'Data age: 1 days' in sections[1].text
+    assert all('STALE' in section.text for section in sections)
