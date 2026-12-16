@@ -84,25 +84,23 @@ def test_agreement_boundary(disagreements, advisory):
 
 
 def test_transport(tmp_path, monkeypatch):
-    from google_transport import _VERSIONS
-    _VERSIONS.clear()
+    import google_transport as gt
+    gt._VERSIONS.clear()
+    monkeypatch.setattr(gt.Path, 'home', lambda: tmp_path)
     binary = tmp_path / 'agy'
-    binary.touch()
-    secret = 'FAKE-CREDENTIAL-DO-NOT-PROPAGATE'
-    (tmp_path / 'antigravity-oauth-token').write_text(secret)
-    monkeypatch.setenv('GOOGLE_API_KEY', secret)
-    monkeypatch.setenv('AGY_BINARY', str(binary))
-    observed = []
-    def fake(command, **kwargs):
-        observed.append((command, kwargs))
-        assert command == [str(binary), '--version']
-        return SimpleNamespace(returncode=0, stdout='1.5.25')
-    for _ in range(2):
-        result = call({'model': 'neon', 'prompt': secret}, runner=fake)
-        assert result['failure_category'] == 'environment'
-        assert 'disable all tools' in result['detail']
-    assert len(observed) == 1
-    assert secret not in repr(observed) + repr(result)
+    binary.write_text("#!/usr/bin/env python3\nimport json,sys\nif '--version' in sys.argv: print('1.5.25'); sys.exit()\ne=json.loads(sys.stdin.readline()); assert e['event']=='user'\nprint(json.dumps({'event':'init','init':{'agent':'bench-judge'}}))\nprint(json.dumps({'event':'step_update','step_update':{'text_delta':'OK'}}))\nprint(json.dumps({'event':'result','result':{'status':'SUCCESS','response':'OK','usage':{'input_tokens':5,'output_tokens':2,'thinking_tokens':1,'cache_read_tokens':0,'total_tokens':7}}}))\n")
+    binary.chmod(0o700)
+    result = call({'model': 'fake', 'prompt': 'x' * 150000}, binary=binary)
+    assert result['status'] == 'ok'
+    assert result['usage'] == dict(input=5, output=2, thinking=1, cache_read=0, total=7)
+    assert result['time_to_first_token_ms'] >= 0
+    assert result['cli_version'] == '1.5.25'
+    hooks = tmp_path / '.gemini/config/hooks.json'
+    hooks.parent.mkdir(parents=True)
+    hooks.write_text('FAKE-CREDENTIAL-DO-NOT-PROPAGATE')
+    result = call({'model': 'fake'}, binary=binary)
+    assert result['answer'] is None and 'hooks configured' in result['detail']
+    assert 'FAKE-CREDENTIAL' not in repr(result)
     assert 'not found at' in call({}, binary=tmp_path / 'missing')['detail']
     for request in ({'vendor': 'claude'}, {'images': ['x']}):
         assert 'Unsupported' in call(request)['detail']
@@ -142,3 +140,76 @@ def test_paired_contract():
     assert paired_verdict([{'preference': 'a'}] * 2, [[0, 1], [1, 0]])['status'] == 'paused'
     orders = {tuple(JudgePanel(lambda _: reply(1), seed=str(i)).paired_prompts({}, ['a', 'b'], task_id='t', rep=1, judge=j)[1][0]) for i in range(10) for j in panel.judges}
     assert orders == {(0, 1), (1, 0)}
+
+@pytest.mark.parametrize('agent,step', [('wrong', None), ('bench-judge', 'tool'), ('bench-judge', 'subagent')])
+def test_transport_rejects_unsafe(tmp_path, monkeypatch, agent, step):
+    import google_transport as gt
+    monkeypatch.setattr(gt.Path, 'home', lambda: tmp_path)
+    binary = tmp_path / 'agy'
+    events = [{'event': 'init', 'init': {'agent': agent}},
+              {'event': 'step_update', 'step_update': {'step_type': step}},
+              {'event': 'result', 'result': {'status': 'SUCCESS', 'response': 'unsafe'}}]
+    binary.write_text('#!/usr/bin/env python3\nimport sys\nif "--version" in sys.argv: print("1.5.25"); sys.exit()\nsys.stdin.readline()\n' + ''.join('print(' + repr(json.dumps(e)) + ')\n' for e in events))
+    binary.chmod(0o700)
+    result = call({'model': 'fake'}, binary=binary)
+    assert result['answer'] is None and result['failure_category'] == 'environment'
+
+
+@pytest.mark.parametrize('text,expected', [('quota', ('quota','quota')), ('rate limit', ('quota','quota')), ('login', ('environment','login')), ('other', ('environment','unverified'))])
+def test_failure_patterns(text, expected):
+    from google_transport import failure_cause
+    assert failure_cause(text) == expected
+
+
+def test_transport_timeout(tmp_path, monkeypatch):
+    import google_transport as gt
+    monkeypatch.setattr(gt.Path, 'home', lambda: tmp_path)
+    binary = tmp_path / 'agy'
+    binary.write_text('#!/usr/bin/env python3\nimport sys,time\nif "--version" in sys.argv: print("1.5.25"); sys.exit()\nsys.stdin.readline()\ntime.sleep(30)\n')
+    binary.chmod(0o700)
+    result = call({'model': 'fake'}, binary=binary, timeout=0.2)
+    assert result['answer'] is None and 'timed out' in result['detail']
+
+
+def test_transport_null_usage_and_version_cache(tmp_path, monkeypatch):
+    import google_transport as gt
+    monkeypatch.setattr(gt.Path, 'home', lambda: tmp_path)
+    binary = tmp_path / 'agy'
+    binary.write_text('''#!/usr/bin/env python3
+import json,sys,pathlib
+if '--version' in sys.argv: print('1.5.25'); sys.exit()
+assert '-p' not in sys.argv
+assert '--sandbox' in sys.argv and '--disable-slash-commands' in sys.argv
+cwd=pathlib.Path.cwd()
+assert not list(cwd.iterdir())
+assert (cwd.parent/'.git').is_dir()
+settings=pathlib.Path(sys.argv[sys.argv.index('--settings')+1])
+assert settings.parent==cwd.parent
+assert json.loads(settings.read_text())['toolPermission']=='strict'
+assert 'tools: []' in (cwd.parent/'.agents/agents/bench-judge.md').read_text()
+assert json.loads(sys.stdin.readline())['event']=='user'
+print(json.dumps({'event':'init','init':{'agent':'bench-judge'}}))
+print(json.dumps({'event':'result','result':{'status':'SUCCESS','response':'OK'}}))
+''')
+    binary.chmod(0o700)
+    versions = []
+    def version(*args, **kwargs):
+        versions.append(args)
+        return SimpleNamespace(returncode=0, stdout='1.5.25')
+    for _ in range(2):
+        result = call({'model': 'fake'}, binary=binary, runner=version)
+        assert result['status'] == 'ok' and result['usage'] is None
+        assert result['time_to_first_token_ms'] is None
+    assert len(versions) == 1
+
+
+@pytest.mark.parametrize('diagnostic,category,cause', [('quota', 'quota', 'quota'), ('rate limit', 'quota', 'quota'), ('login', 'environment', 'login')])
+def test_transport_redacts_failed_process(tmp_path, monkeypatch, diagnostic, category, cause):
+    import google_transport as gt
+    monkeypatch.setattr(gt.Path, 'home', lambda: tmp_path)
+    binary = tmp_path / 'agy'
+    binary.write_text('#!/usr/bin/env python3\nimport sys\nif "--version" in sys.argv: print("1.5.25"); sys.exit()\nsys.stdin.readline()\nprint(\'{"event":"init","init":{"agent":"bench-judge"}}\')\nprint(' + repr(diagnostic + ' FAKE_SECRET') + ',file=sys.stderr)\nsys.exit(1)\n')
+    binary.chmod(0o700)
+    result = call({'model': 'fake'}, binary=binary)
+    assert (result['failure_category'], result['root_cause']) == (category, cause)
+    assert 'FAKE_SECRET' not in repr(result) and result['answer'] is None
