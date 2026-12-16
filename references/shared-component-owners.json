@@ -1,4 +1,7 @@
 {
+  "scripts/model-router/bench/google_transport.py": {"consumers": [], "summary_token": "model router"},
+  "scripts/model-router/bench/judge_panel.py": {"consumers": [], "summary_token": "model router"},
+  "scripts/model-router/tests/test_judge_panel.py": {"consumers": [], "summary_token": "model router"},
   "scripts/model-router/bench/ranking.py": {"consumers": [], "summary_token": "model router"},
   "scripts/model-router/tests/test_ranking.py": {"consumers": [], "summary_token": "model router"},
   "scripts/model-router/bench/mine_tasks.py": {"consumers": [], "summary_token": "model router"},
