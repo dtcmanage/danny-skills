@@ -11,6 +11,18 @@ namespace DannySkills {
         static PosixSignalRegistration[] registrations;
         static readonly object gate = new object();
         static string evidencePath;
+        static int forwardPid;
+        static bool forwarded;
+        [DllImport("libc", EntryPoint="kill", SetLastError=true)]
+        static extern int Kill(int pid, int signal);
+        static void Forward() {
+            if (forwardPid == 0 || Signal == null || forwarded) return;
+            int number = Signal == "SIGINT" ? 2 : Signal == "SIGHUP" ? 1 : 15;
+            if (Kill(forwardPid, number) == 0) forwarded = true;
+        }
+        public static void ForwardTo(int pid) {
+            lock (gate) { forwardPid = pid; Forward(); }
+        }
         public static volatile string Signal;
         public static volatile string ReceivedUtc;
         public static volatile string StampError;
@@ -55,6 +67,7 @@ namespace DannySkills {
                                 Signal = signal.ToString();
                             }
                             Stamp();
+                            Forward();
                         }
                     });
                 }

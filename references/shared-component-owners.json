@@ -45,6 +45,8 @@
   "scripts/model-router/tests/test-dispatch.ps1": {"consumers": [], "summary_token": "model router"},
   "scripts/model-router/dispatch-evidence.ps1": {"consumers": ["dt-build"], "summary_token": "model router"},
   "scripts/model-router/dispatch.ps1": {"consumers": ["dt-build", "dt-pipeline", "dt-writing-draft", "dt-writing-edit"], "summary_token": "model router"},
+  "scripts/model-router/dispatch-durable.ps1": {"consumers": ["dt-build", "dt-pipeline", "dt-writing-draft", "dt-writing-edit"], "summary_token": "model router"},
+  "scripts/model-router/dispatch-durable-host.ps1": {"consumers": ["dt-build", "dt-pipeline", "dt-writing-draft", "dt-writing-edit"], "summary_token": "model router"},
   "scripts/model-router/tests/fixtures/dispatch-fake-cli.ps1": {"consumers": ["dt-build"], "summary_token": "model router"},
   "scripts/model-router/tests/test-dispatch-real-wrappers.ps1": {"consumers": ["dt-build"], "summary_token": "model router"},
   "scripts/model-router/tests/test_dispatch_read_guard.py": {"consumers": ["dt-build"], "summary_token": "model router"},

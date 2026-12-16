@@ -1,5 +1,7 @@
 # dt-pipeline changelog
 
+- 0.2.7 (2026-12-16): Use durable Linux CLI dispatch finalization after caller death.
+
 - 0.2.6 (2026-12-16): Model router: per-category roster defaults and bench leaderboard page (M08)
 
 - 0.2.5 (2026-12-13): Fix shared Claude model discovery used by pipeline review dispatch; invalidate legacy parser caches; use Haiku 5.5 for the fast Claude backup and mechanical escalation rung (AI-32).

@@ -1,5 +1,9 @@
 # dt-build — CHANGELOG
 
+## 2.76.5
+
+- Keep Linux CLI dispatch finalization in a detached host after caller death; preserve explicit signal stops.
+
 ## 2.76.4
 
 - Model router: per-category roster defaults and bench leaderboard page (M08)

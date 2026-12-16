@@ -166,6 +166,12 @@ if ($MyInvocation.InvocationName -ne '.') {
     $options = @{}; foreach ($key in $PSBoundParameters.Keys) { $options[$key] = $PSBoundParameters[$key] }
     # Wrappers observe this receipt while waiting and stop their owned worker.
     $null = Register-DispatchSignalGuard
+    if ($IsLinux -and -not $env:DT_DISPATCH_DURABLE_CHILD) {
+        . (Join-Path $PSScriptRoot 'dispatch-durable.ps1')
+        $exitCode = Invoke-DurableDispatch -Options $options
+        exit $exitCode
+    }
+    Remove-Item Env:DT_DISPATCH_DURABLE_CHILD -ErrorAction SilentlyContinue
     $provenancePath = [IO.Path]::GetFullPath($OutputPath) + '.provenance.json'
     try { $row = Invoke-RouterDispatch -Options $options }
     finally {
@@ -191,4 +197,5 @@ if ($MyInvocation.InvocationName -ne '.') {
     # Preserve execution failure separately from worker report/acceptance failure.
     $evidence = Read-RouterDispatchEvidence -Path $provenancePath
     if ($evidence.execution_result -ne 'success' -or (Get-DispatchValue $evidence 'failure_category') -or (Get-DispatchValue $evidence 'pass') -eq $false) { exit 1 }
+    exit 0
 }

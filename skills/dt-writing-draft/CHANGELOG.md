@@ -1,5 +1,7 @@
 # dt-writing-draft changelog
 
+- 0.3.23 (2026-12-16): Use durable Linux CLI dispatch finalization after caller death.
+
 - 0.3.22 (2026-12-16): Model router: per-category roster defaults and bench leaderboard page (M08)
 
 - 0.3.21 (2026-12-16): vendor-limits.ps1 gains -Weekly and observed_at_utc (bench spare-allowance gate)
