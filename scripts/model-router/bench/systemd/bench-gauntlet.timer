@@ -1,0 +1,8 @@
+[Unit]
+Description=Hourly spare-window check; gate enforces each vendor's 18 hour window
+[Timer]
+OnCalendar=*-*-* *:17:00
+Persistent=true
+Unit=bench-gauntlet.service
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,10 @@
+[Unit]
+Description=Spare-allowance benchmark queue (measuring)
+[Service]
+Type=oneshot
+WorkingDirectory=%h/Claude/_Claude-Workspace/Skill Creation/danny-skills
+EnvironmentFile=%h/.config/bench-gauntlet.env
+ExecStart=/usr/bin/pwsh -NoProfile -File "scripts/model-router/bench/run-gauntlet.ps1" -StateDir ${BENCH_STATE}
+CPUAccounting=true
+MemoryAccounting=true
+IOAccounting=true
