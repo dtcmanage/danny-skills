@@ -2,6 +2,11 @@
 Set-StrictMode -Version Latest
 . (Join-Path $PSScriptRoot '../../../../scripts/lib/runtime-test-admission.ps1')
 Enter-RuntimeTestSuite
+. (Join-Path $PSScriptRoot 'operator-fixture-caller.ps1')
+if (Test-OperatorFixtureAutomationCaller) {
+    Write-Output 'SKIP: operator fixtures require launching-session ancestry; DT_JOB_OPERATOR_ONLY protection retained.'
+    exit 0
+}
 $ErrorActionPreference = 'Stop'
 $script:passed = 0; $script:failed = 0
 $script:children = [Collections.Generic.List[object]]::new()

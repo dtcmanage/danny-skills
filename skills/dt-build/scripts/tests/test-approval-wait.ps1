@@ -4,6 +4,11 @@ param([string]$EvidencePath)
 Set-StrictMode -Version Latest
 . (Join-Path $PSScriptRoot '../../../../scripts/lib/runtime-test-admission.ps1')
 Enter-RuntimeTestSuite
+. (Join-Path $PSScriptRoot 'operator-fixture-caller.ps1')
+if (Test-OperatorFixtureAutomationCaller) {
+    Write-Output 'SKIP: operator fixtures require launching-session ancestry; DT_JOB_OPERATOR_ONLY protection retained.'
+    exit 0
+}
 $ErrorActionPreference = 'Stop'
 $dtJob = Join-Path (Split-Path -Parent $PSScriptRoot) 'dt-job.ps1'
 . (Join-Path (Split-Path -Parent $PSScriptRoot) 'dt-build-watcher.ps1')

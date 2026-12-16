@@ -72,8 +72,11 @@ try {
     [void][IO.Directory]::CreateDirectory($oddRoot)
     $rawWorker = $null; $rawIo = $null
     $savedTmpdir = $env:TMPDIR
+    # Under a dt-job gate, DT_JOB_DIR redirects worker IO into the job folder; this fixture tests the TMPDIR path.
+    $savedJobDir = $env:DT_JOB_DIR
     try {
         $env:TMPDIR = $oddRoot
+        Remove-Item Env:DT_JOB_DIR -ErrorAction SilentlyContinue
         $injectionMarker = Join-Path $oddRoot 'INTERPOLATED'
         $promptLine = 'quotes '' " backslash \\ $HOME ${PATH} $(touch "' + $injectionMarker + '") `touch NEVER` ; & | < > * ? [x] café 中文 🚀'
         $rawPrompt = ($promptLine + "`nsecond line`r`nthird line`n") * 4096
@@ -153,6 +156,7 @@ printf stderr-marker >&2
         Check (-not [IO.File]::Exists($injectionMarker)) 'prompt shell substitution never executed'
     } finally {
         $env:TMPDIR = $savedTmpdir
+        if ($savedJobDir) { $env:DT_JOB_DIR = $savedJobDir }
         if ($rawWorker) {
             if (-not $rawWorker.HasExited) { $rawWorker.Kill($true); [void]$rawWorker.WaitForExit(5000) }
             $rawWorker.Dispose()

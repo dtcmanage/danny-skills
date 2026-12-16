@@ -1,5 +1,9 @@
 # dt-build — CHANGELOG
 
+## 2.76.3
+
+- Skip approve/hold operator fixtures (approval wait, approval rollover, job stalls) when run under a dt-job caller, matching the existing shard 2/5 skip; DT_JOB_OPERATOR_ONLY protection unchanged.
+
 ## 2.76.2
 
 - Guard missing check status when rendering acceptance ledgers under StrictMode; add blocked-output regression.

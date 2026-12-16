@@ -4,6 +4,11 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot '../../../../scripts/lib/runtime-test-admission.ps1')
 Enter-RuntimeTestSuite
+. (Join-Path $PSScriptRoot 'operator-fixture-caller.ps1')
+if (Test-OperatorFixtureAutomationCaller) {
+    Write-Output 'SKIP: operator fixtures require launching-session ancestry; DT_JOB_OPERATOR_ONLY protection retained.'
+    exit 0
+}
 $scripts = Split-Path -Parent $PSScriptRoot
 $root = Join-Path ([IO.Path]::GetTempPath()) ('approval-rollover-' + [guid]::NewGuid().ToString('N'))
 $run = Join-Path $root 'run'
