@@ -2,7 +2,8 @@
 Description=Spare-allowance benchmark queue (measuring)
 [Service]
 Type=oneshot
-# One batch drains the gate-controlled 18-hour window; allow 1 hour for final calls and state writes.
+# Runner stops submissions after 18h even with overlapping windows; drain <=600s calls.
+# 19h allows that drain plus gate checks and state writes.
 TimeoutStartSec=19h
 WorkingDirectory=%h/Claude/_Claude-Workspace/Skill Creation/danny-skills
 EnvironmentFile=%h/.config/bench-gauntlet.env

@@ -174,7 +174,7 @@ def test_judge_failure_pauses_and_resumes(tmp_path):
 
 @pytest.mark.parametrize('vendor', g.VENDORS)
 def test_other_vendor_and_windows(tmp_path, vendor):
-    runner = g.Runner(tmp_path, dispatch=reply, gate=lambda v, **kw: {'decision': 'start' if v == vendor else 'queued', 'reason': 'fixture'})
+    runner = g.Runner(tmp_path, dispatch=reply, gate=lambda v, **kw: {'decision': 'start' if v == vendor else 'queued', 'reason': 'within_window' if v == vendor else 'outside_window'})
     result = runner.tick(one(vendor))
     assert [c['vendor'] for c in result['calls']] == [vendor, vendor]
     assert result['queued'] == 2
@@ -312,15 +312,28 @@ def test_grading_failure_keeps_results_without_spend(tmp_path, monkeypatch):
 def test_gate_exception_drains_completed_calls(tmp_path, monkeypatch):
     monkeypatch.setattr(g, 'grade_answer', lambda *a: {'status': 'pass'})
     count = 0
+    started = threading.Event()
+    release = threading.Event()
+    dispatch_count = 0
+    dispatch_lock = threading.Lock()
     def broken(v, **kw):
         nonlocal count
         count += 1
         if count > 3:
+            assert started.wait(5)
+            release.set()
             raise RuntimeError('gate fixture')
         return gate(v, **kw)
     def dispatch(r):
-        if threading.current_thread().name.endswith('_1'):
-            time.sleep(.05)
+        nonlocal dispatch_count
+        with dispatch_lock:
+            dispatch_count += 1
+            second = dispatch_count == 2
+        if second:
+            started.set()
+            assert release.wait(5)
+        else:
+            assert started.wait(5)
         return reply(r)
     with pytest.raises(RuntimeError, match='gate fixture'):
         g.Runner(tmp_path, dispatch=dispatch, gate=broken).tick(one(grader='exact') * 3)
@@ -335,13 +348,14 @@ def test_calibration_queued_and_versions(tmp_path):
         return {'decision': 'queued', 'reason': 'unreadable'} if v == 'google' else gate(v, **kw)
     runner = g.Runner(tmp_path, dispatch=lambda r: {**reply(r), 'cli_version': 'fixture-1'}, gate=blocked)
     first = runner.tick(one())
-    assert first['queued'] == 1
+    assert first['queued'] == 3
+    assert all(c['role'] == 'answer' for c in first['calls'])
     assert all(c['cli_version'] == 'fixture-1' for c in first['calls'])
     runner.gate = gate
     result = runner.tick()
     assert result['calibration']['a']['anchor_count'] == 1
     assert result['calibration']['a']['status'] == 'ok'
-    assert result['calls'][0]['vendor'] == 'google'
+    assert {c['vendor'] for c in result['calls']} == set(g.VENDORS)
     assert result['calls'][0]['cli_version'] == 'fixture-1'
 
 
@@ -354,7 +368,7 @@ def test_completion_lock_and_timeout():
 
 def test_completion_lock_serializes_processes(tmp_path):
     shim = Path(g.__file__).with_name('run-gauntlet.ps1').read_text()
-    block = shim[shim.index('    $lockPath ='):shim.index('    exit 0')]
+    block = shim[shim.index('    $lockPath ='):shim.index("\n}\nif (-not $StateDir)")]
     # Execute only the lock/completion block with a fake completion writer.
     script = tmp_path / 'lock-fixture.ps1'
     script.write_text('''param($Root, $Vendor)
@@ -380,3 +394,56 @@ function Complete-BenchDispatch {
         for h in handles:
             h.close()
     assert json.loads((tmp_path / 'blocks.json').read_text()) == {'claude': True, 'codex': True}
+
+
+def test_calibration_exception_writes_report(tmp_path, monkeypatch):
+    def fail(*args):
+        raise ValueError('calibration fixture')
+    monkeypatch.setattr(g.JudgePanel, 'calibrate', fail)
+    runner = g.Runner(tmp_path, dispatch=reply, gate=gate)
+    report = runner.tick(one())
+    assert report['calibration']['a'] == {'status': 'failed', 'cause': 'ValueError: calibration fixture'}
+    assert json.loads(next(tmp_path.glob('runs/*/report.json')).read_text()) == report
+    assert runner.tick()['calls'] == []
+
+
+def test_google_unreadable_preserves_auto_results(tmp_path, monkeypatch):
+    monkeypatch.setattr(g, 'grade_answer', lambda *a: {'status': 'pass'})
+    def blocked(v, **kw):
+        return {'decision': 'queued', 'reason': 'allowance_unreadable'} if v == 'google' else gate(v, **kw)
+    runner = g.Runner(tmp_path, dispatch=reply, gate=blocked)
+    report = runner.tick(one() + one(grader='exact'))
+    assert len(report['calls']) == 2
+    assert all(c['role'] == 'answer' for c in report['calls'])
+    assert len(report['outcomes']) == 1
+    assert report['calibration'] == {}
+    runner.gate = gate
+    assert len(runner.tick()['calls']) == 3
+
+
+def test_completion_lock_timeout_preserves_paid_answer(tmp_path):
+    shim = Path(g.__file__).with_name('run-gauntlet.ps1').read_text()
+    block = shim[shim.index('    $lockPath ='):shim.index("\n}\nif (-not $StateDir)")]
+    block = block.replace('AddSeconds(300)', 'AddSeconds(-1)').replace('AddSeconds(60)', 'AddSeconds(-1)')
+    script = tmp_path / 'timeout.ps1'
+    script.write_text('''param($Root)
+$ErrorActionPreference='Stop'
+$request=@{completion_lock_dir=$Root}
+$response=@{status='ok';answer='paid answer'}
+$held=[IO.File]::Open((Join-Path $Root 'completion.lock'), 'OpenOrCreate', 'ReadWrite', 'None')
+''' + block)
+    result = subprocess.run(['pwsh', '-NoProfile', '-File', str(script), str(tmp_path)], capture_output=True, text=True, timeout=15)
+    assert result.returncode == 0, result.stderr
+    response = json.loads(result.stdout)
+    assert response['answer'] == 'paid answer' and response['status'] == 'ok'
+    assert response['completion_failure']['failure_category'] == 'completion_lock_timeout'
+
+
+def test_batch_deadline_matches_service(tmp_path, monkeypatch):
+    ticks = iter([0, 18 * 3600])
+    monkeypatch.setattr(g.time, 'monotonic', lambda: next(ticks))
+    report = g.Runner(tmp_path, dispatch=reply, gate=gate).tick(one())
+    assert report['calls'] == [] and report['queued'] == 1
+    unit = Path(g.__file__).with_name('systemd').joinpath('bench-gauntlet.service').read_text()
+    assert 'TimeoutStartSec=19h' in unit
+    assert 'timeout=600' in Path(g.__file__).read_text()

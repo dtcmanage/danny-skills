@@ -73,7 +73,7 @@ def transport(request):
     entry = Path(__file__).with_name('run-gauntlet.ps1')
     result = subprocess.run(['pwsh', '-NoProfile', '-File', str(entry), '-Dispatch'],
                             input=json.dumps(request), text=True, capture_output=True,
-                            timeout=360)
+                            timeout=600)
     if result.returncode:
         return {'status': 'unknown', 'failure_category': 'cli_error'}
     return json.loads(result.stdout)
@@ -125,9 +125,16 @@ class Runner:
         running = {v: False for v in VENDORS}
         records, outcomes, alerts = [], [], []
 
+        google_readable = False
+        batch_deadline = time.monotonic() + 18 * 3600
+
         def check(vendor):
+            nonlocal google_readable
             now = self.clock()
             reading = self.gate(vendor, running=running[vendor], now=now)
+            if vendor == 'google':
+                google_readable = reading['reason'] in ('within_window', 'spare_allowance',
+                    'outside_window', 'reset_expired', 'vendor_blocked', 'safety_margin', 'below_start_threshold')
             if reading['reason'] == 'stale_reading':
                 since = data['stale_since'].setdefault(vendor, now.isoformat())
                 if now - datetime.fromisoformat(since) >= timedelta(hours=2):
@@ -171,7 +178,9 @@ class Runner:
                 pending.sort(key=lambda i: (i['purpose'] != 'judge', not i.get('arrival', False), i.get('last_run', '')))
                 for item in list(pending):
                     vendor = item['vendor']
-                    if active[vendor] >= 2 or not decisions[vendor]:
+                    if (time.monotonic() >= batch_deadline or
+                            (item['purpose'] == 'judge' and not google_readable) or
+                            active[vendor] >= 2 or not decisions[vendor]):
                         continue
                     pending.remove(item)
                     active[vendor] += 1
@@ -193,6 +202,8 @@ class Runner:
                         record = per_call_record({**result, **item, 'task_id': task['id'],
                                                   'task_version': task.get('version')}, self.prices)
                         append_per_call(run, record)
+                        if result.get('completion_failure'):
+                            outcomes.append({'answer_id': item['answer_id'], **result['completion_failure']})
                         record['cli_version'] = result.get('cli_version')
                         records.append(record)
                         if item['purpose'] == 'judge' and result.get('status') == 'ok':
@@ -256,11 +267,14 @@ class Runner:
         anchors = [a for a in data['judgments'].values() if a.get('anchor')]
         for category in {a['task']['category'] for a in anchors}:
             rows = [a for a in anchors if a['task']['category'] == category]
-            if all(len(a['results']) == 3 for a in rows):
+            if google_readable and all(len(a['results']) == 3 for a in rows):
                 replies = iter([a['results'][v] for a in rows for v in self.panel.judges])
                 panel = JudgePanel(lambda r: next(replies))
-                calibrated = panel.calibrate(rows)
-                calibrated['offsets'] = {v: float(x) for v, x in calibrated['offsets'].items()}
+                try:
+                    calibrated = panel.calibrate(rows)
+                    calibrated['offsets'] = {v: float(x) for v, x in calibrated['offsets'].items()}
+                except Exception as exc:
+                    calibrated = {'status': 'failed', 'cause': type(exc).__name__ + ': ' + str(exc)}
                 calibration[category] = calibrated
         report = {'calibration': calibration, 'framework_state': 'provisional', 'calls': records, 'queued': len(pending),
                   'alerts': alerts, 'outcomes': outcomes,

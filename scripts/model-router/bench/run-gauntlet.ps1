@@ -7,13 +7,20 @@ if ($Dispatch) {
     $request = [Console]::In.ReadToEnd() | ConvertFrom-Json -AsHashtable
     $response = Invoke-BenchDispatchCall -Request $request -CliInvoker { param($r) Invoke-BenchCli -Request $r }
     $lockPath = Join-Path $request.completion_lock_dir 'completion.lock'
-    $deadline = [DateTime]::UtcNow.AddSeconds(60)
+    # Four Claude/Codex shims: three predecessors, each budgeted 80s
+    # (two 25s usage reads + 20s diagnosis + 10s local I/O) = 240s; allow 300s.
+    # Transport allows 600s for CLI (<=144s), wait (300s), completion (80s).
+    $deadline = [DateTime]::UtcNow.AddSeconds(300)
     $completionLock = $null
     while ($null -eq $completionLock) {
         try {
             $completionLock = [IO.File]::Open($lockPath, [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
         } catch [IO.IOException] {
-            if ([DateTime]::UtcNow -ge $deadline) { throw }
+            if ([DateTime]::UtcNow -ge $deadline) {
+                $response.completion_failure = @{ failure_category='completion_lock_timeout'; detail=$_.Exception.Message }
+                $response | ConvertTo-Json -Depth 30 -Compress
+                exit 0
+            }
             Start-Sleep -Milliseconds 50
         }
     }
