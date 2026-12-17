@@ -1,5 +1,9 @@
 # dt-build — CHANGELOG
 
+## 2.76.7
+
+- Publish fixture PIDs atomically, validate fixture ancestry, and guard test cleanup from killing its own process tree.
+
 ## 2.76.6
 
 - Bench leaderboard known issues fixed: gauntlet prices, outcome-to-ranking adapter, content task versions and scoreable filter, cli_version in per-calls, GenEval mapping removed, community_scores requires --output, mine_tasks name redaction, deterministic judge retry test.

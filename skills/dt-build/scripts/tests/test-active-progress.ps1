@@ -133,7 +133,8 @@ usage = resource.getrusage(resource.RUSAGE_CHILDREN)
 if os.fork() == 0:
     if os.fork() == 0:
         os.setsid()
-        (root / 'busy.pid').write_text(str(os.getpid()))
+        (root / 'busy.pid.tmp').write_text(str(os.getpid()))
+        os.replace(root / 'busy.pid.tmp', root / 'busy.pid')
         while not (root / 'stop').exists():
             pass
         os._exit(0)
@@ -146,9 +147,25 @@ while not (root / 'stop').exists():
         $psi = [Diagnostics.ProcessStartInfo]::new($python)
         $psi.ArgumentList.Add($fixture); $psi.ArgumentList.Add($root)
         $p = [Diagnostics.Process]::Start($psi); $children.Add($p)
-        while (-not [IO.File]::Exists("$root/busy.pid")) { Start-Sleep -Milliseconds 20 }
-        $busyId = [int][IO.File]::ReadAllText("$root/busy.pid")
-        $busy = Get-Process -Id $busyId; $children.Add($busy)
+        $deadline = [DateTime]::UtcNow.AddSeconds(30)
+        $busy = $null
+        while ([DateTime]::UtcNow -lt $deadline) {
+            if ($p.HasExited) { throw 'Reparent fixture exited before publishing its worker PID' }
+            $busyId = 0
+            if ([IO.File]::Exists("$root/busy.pid") -and
+                [int]::TryParse([IO.File]::ReadAllText("$root/busy.pid"), [ref]$busyId) -and $busyId -gt 1) {
+                $candidate = Get-Process -Id $busyId -ErrorAction SilentlyContinue
+                if ($candidate -and $candidate.Parent -and $candidate.Parent.Parent -and
+                    $candidate.Parent.Parent.Id -eq $p.Id) {
+                    $busy = $candidate
+                    break
+                }
+                if ($candidate) { $candidate.Dispose() }
+            }
+            Start-Sleep -Milliseconds 20
+        }
+        if (-not $busy) { throw 'Timed out waiting for a valid worker PID owned by the reparent fixture' }
+        $children.Add($busy)
         $tracking=@{}
         $before = Get-DtJobTreeCpuSeconds $p.Id -Tracking $tracking
         $waitedCpu = [double]::Parse([IO.File]::ReadAllText("$root/waited.cpu"), [Globalization.CultureInfo]::InvariantCulture)
@@ -170,7 +187,19 @@ while not (root / 'stop').exists():
 } finally {
     if ($IsLinux) { [IO.File]::WriteAllText("$root/stop", '') }
     foreach ($p in $children) {
-        if (-not $p.HasExited) { $p.Kill($true); $p.WaitForExit() }
+        if (-not $p.HasExited) {
+            # A malformed/stale PID must never target this test or its ancestors.
+            $ancestor = Get-Process -Id $PID
+            $safe = $true
+            $seen = @{}
+            while ($ancestor) {
+                if ($ancestor.Id -eq $p.Id -or $seen.ContainsKey($ancestor.Id)) { $safe = $false; break }
+                $seen[$ancestor.Id] = $true
+                $ancestor = $ancestor.Parent
+            }
+            if ($p.Id -le 1 -or -not $safe) { throw "Refusing to kill unsafe process tree $($p.Id)" }
+            $p.Kill($true); $p.WaitForExit()
+        }
         $p.Dispose()
     }
     Remove-Item -LiteralPath $root -Recurse -Force
