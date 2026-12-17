@@ -1,5 +1,9 @@
 # dt-build — CHANGELOG
 
+## 2.76.8
+
+- Bound open-stage authority bootstrap at 128000 characters while retaining complete mandatory reads and all authority verification.
+
 ## 2.76.7
 
 - Publish fixture PIDs atomically, validate fixture ancestry, and guard test cleanup from killing its own process tree.

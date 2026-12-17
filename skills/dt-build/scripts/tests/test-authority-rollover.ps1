@@ -304,12 +304,12 @@ try {
 
     # A record over the read ceiling is refused before review.
     New-Fixture
-    Write-Text (Join-Path $run 'base/rule-a.md') ("# Base rules`n`n- Huge restriction " + ('x' * 97000) + "`n")
+    Write-Text (Join-Path $run 'base/rule-a.md') ("# Base rules`n`n- Huge restriction " + ('x' * 129000) + "`n")
     $dir = ((Invoke-Roll 'prepare').text | ConvertFrom-Json).rollover_directory
     $ledger = Read-Ledger $dir; foreach ($clause in $ledger.clauses) { if ($null -eq $clause.decision) { $clause.decision = 'carry' } }; Save-Ledger $dir $ledger
     $big = (Invoke-Roll 'compose' @('-RolloverDirectory', $dir)).text | ConvertFrom-Json
-    Assert-True (-not $big.within_ceiling -and $big.record_chars -gt 96000) 'compose reports a record over the read ceiling'
-    Assert-True ((Invoke-Roll 'verify' @('-RolloverDirectory', $dir)).text -match 'over the 96000-char read ceiling') 'verify refuses a record over the read ceiling'
+    Assert-True (-not $big.within_ceiling -and $big.record_chars -gt 128000) 'compose reports a record over the read ceiling'
+    Assert-True ((Invoke-Roll 'verify' @('-RolloverDirectory', $dir)).text -match 'over the 128000-char read ceiling') 'verify refuses a record over the read ceiling'
 
     Write-Output "SUMMARY: $script:passed passed"
 }

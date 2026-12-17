@@ -1,0 +1,43 @@
+{
+  "pass": true,
+  "repo_root": "/home/danny/Claude/_Claude-Workspace/Skill Creation/danny-skills-authority-bootstrap-budget",
+  "base_ref": "main",
+  "mode": "release",
+  "skill_count": 20,
+  "plugin_version": "1.4.60",
+  "changed_skills": [
+    "dt-build"
+  ],
+  "new_skills": [],
+  "removed_skills": [],
+  "changed_paths": [
+    "_audits/authority-bootstrap-budget-20261217/release-evidence.md",
+    ".claude-plugin/marketplace.json",
+    ".claude-plugin/plugin.json",
+    "skills/dt-build/CHANGELOG.md",
+    "skills/dt-build/references/managed-resume.md",
+    "skills/dt-build/references/resume-bootstrap-measurement.md",
+    "skills/dt-build/scripts/authority-digest.ps1",
+    "skills/dt-build/scripts/tests/test-approval-rollover.ps1",
+    "skills/dt-build/scripts/tests/test-authority-digest.ps1",
+    "skills/dt-build/scripts/tests/test-authority-rollover.ps1",
+    "skills/dt-build/SKILL.md"
+  ],
+  "distributable_changes": [
+    ".claude-plugin/marketplace.json",
+    ".claude-plugin/plugin.json",
+    "skills/dt-build/references/managed-resume.md",
+    "skills/dt-build/references/resume-bootstrap-measurement.md",
+    "skills/dt-build/scripts/authority-digest.ps1",
+    "skills/dt-build/scripts/tests/test-approval-rollover.ps1",
+    "skills/dt-build/scripts/tests/test-authority-digest.ps1",
+    "skills/dt-build/scripts/tests/test-authority-rollover.ps1",
+    "skills/dt-build/SKILL.md"
+  ],
+  "shared_changes": [],
+  "release_entries": [
+    "1.4.60 dt-build 2.76.8: bounded open-stage authority bootstrap headroom with full-read and refusal regression coverage."
+  ],
+  "errors": [],
+  "warnings": []
+}

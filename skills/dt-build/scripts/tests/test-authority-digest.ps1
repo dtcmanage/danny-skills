@@ -181,7 +181,7 @@ try {
     $softRead = Invoke-Fixture 'read-authority-original.ps1' @('-Path', $current)
     Assert-True ($softResult.mandatory_paths -contains $current -and $softRead.code -eq 0 -and $softRead.text.TrimEnd("`r", "`n") -ceq [IO.File]::ReadAllText($current)) 'soft-over never omits or truncates mandatory current authority'
     $manifest = Get-Content (Join-Path $root 'authority-digest.json') -Raw | ConvertFrom-Json
-    Assert-True ($manifest.budget_chars -eq 32000 -and $manifest.ceiling_chars -eq 96000) 'manifest records both current budget constants'
+    Assert-True ($manifest.budget_chars -eq 32000 -and $manifest.ceiling_chars -eq 128000) 'manifest records both current budget constants'
     foreach ($field in @('budget_chars', 'ceiling_chars')) {
         $savedBudget = $manifest.$field
         $manifest.$field = $savedBudget + 1
@@ -191,9 +191,30 @@ try {
         $manifest.$field = $savedBudget
     }
     Pin-Manifest $manifest
+    # Open M03: no accepted milestone or STOP; all receipts and restrictions stay live.
+    $savedOpen = @{}
+    foreach ($path in @($current, $checkpoint, (Join-Path $root 'approvals.json'))) { $savedOpen[$path] = [IO.File]::ReadAllText($path) }
+    $receipts = @(1..47 | ForEach-Object { @{ operation = "m03-open-$_"; await_seq = $_; reason = ('Never deploy; preserve binding clause. ' * 24) } })
+    Write-Text (Join-Path $root 'approvals.json') (@{ awaiting = @{ operation = 'm03-next'; seq = 1040 }; approvals = $receipts } | ConvertTo-Json -Depth 8)
+    Write-Text $current ('Never bypass approval. ' * 1725)
+    Write-Text (Join-Path $root 'operator-notes.json') (@{ notes = @(@{ text = ('Hold production writes. ' * 280) }) } | ConvertTo-Json -Depth 5)
+    Write-Text (Join-Path $root 'build-state.md') ('Current milestone M03. ' * 345)
+    $open = Invoke-Fixture 'build-authority-digest.ps1'
+    Assert-True ($open.code -eq 0) "open stage builds ($($open.text))"
+    $openResult = $open.text | ConvertFrom-Json
+    Assert-True ($open.code -eq 0 -and $openResult.bootstrap_chars -gt 96000 -and $openResult.bootstrap_chars -le 128000) 'open M03 combined authority exceeds former ceiling but fits bounded ceiling'
+    foreach ($path in @($current, (Join-Path $root 'approvals.json'), (Join-Path $root 'operator-notes.json'), (Join-Path $root 'build-state.md'))) {
+        Assert-True ($openResult.mandatory_paths -contains $path) "open stage retains mandatory original $path"
+        $full = Invoke-Fixture 'read-authority-original.ps1' @('-Path', $path)
+        Assert-True ($full.code -eq 0 -and $full.text.TrimEnd() -ceq [IO.File]::ReadAllText($path).TrimEnd()) 'open stage original reads completely without truncation'
+    }
+    Assert-True ((Invoke-Fixture 'verify-authority-digest.ps1' @('-PreferDigest')).code -eq 0) 'independent verifier accepts open stage'
+    foreach ($path in $savedOpen.Keys) { Write-Text $path $savedOpen[$path] }
+    Remove-Item (Join-Path $root 'operator-notes.json'), (Join-Path $root 'build-state.md')
+    Invoke-Fixture 'build-authority-digest.ps1' | Out-Null
     # Fit the actual emitted index + mandatory originals to exact boundaries.
     # At these sizes inherited navigation extracts are clipped to zero.
-    foreach ($limit in @(32000, 32001, 96000, 96001)) {
+    foreach ($limit in @(32000, 32001, 128000, 128001)) {
         Write-Text $current ('x' * $limit)
         $probe = Invoke-Fixture 'build-authority-digest.ps1'
         $mdChars = [IO.File]::ReadAllText((Join-Path $root 'authority-digest.md')).Length
@@ -202,7 +223,7 @@ try {
         foreach ($record in $pinned.originals) { if ($record.path -in $pinned.mandatory_paths -and $record.path -ne $current) { $otherChars += $record.chars } }
         Write-Text $current ('x' * ($limit - $mdChars - $otherChars))
         $boundary = Invoke-Fixture 'build-authority-digest.ps1'
-        if ($limit -le 96000) {
+        if ($limit -le 128000) {
             $boundaryResult = $boundary.text | ConvertFrom-Json
             $expected = if ($limit -gt 32000) { 'over_target' } else { 'within_target' }
             Assert-True ($boundary.code -eq 0 -and $boundaryResult.bootstrap_chars -eq $limit -and $boundaryResult.budget_state -eq $expected) "exactly $limit chars proceeds with $expected"
@@ -218,7 +239,7 @@ try {
                 Write-Text $checkpoint $savedCheckpoint
             }
         } else {
-            Assert-True ($boundary.code -ne 0 -and $boundary.text.Contains('AUTHORITY_BOOTSTRAP_BUDGET') -and $boundary.text.Contains('96001 chars') -and $boundary.text.Contains('-Action prepare -ClosedApprovals')) 'hard-over stops with exact count and actionable operator recovery'
+            Assert-True ($boundary.code -ne 0 -and $boundary.text.Contains('AUTHORITY_BOOTSTRAP_BUDGET') -and $boundary.text.Contains('128001 chars') -and $boundary.text.Contains('-Action prepare -ClosedApprovals')) 'hard-over stops with exact count and actionable operator recovery'
             $bad = Invoke-Fixture 'verify-authority-digest.ps1'
             Assert-True ($bad.code -ne 0 -and $bad.text.Contains('AUTHORITY_BOOTSTRAP_BUDGET')) 'independent verifier also stops above hard ceiling'
         }

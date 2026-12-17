@@ -58,8 +58,8 @@ try {
     Write-Text (Join-Path $run 'build-plan.md') "# Run plan`n"
     Write-Text (Join-Path $run 'operator-notes.json') '{"notes":[]}'
     Write-Text (Join-Path $run 'acceptance-rows.jsonl') '{"milestone_id":"M01","accepted":true,"status":"PASS"}'
-    $reasonA = 'Standing pattern: never deploy; pin SHA abc123; cap 10; retain all holds. ' + ('No live writes. ' * 420)
-    $reasonB = 'Standing pattern: cap 5; no mail; retain the VM grant boundary. ' + ('No live writes. ' * 420)
+    $reasonA = 'Standing pattern: never deploy; pin SHA abc123; cap 10; retain all holds. ' + ('No live writes. ' * 560)
+    $reasonB = 'Standing pattern: cap 5; no mail; retain the VM grant boundary. ' + ('No live writes. ' * 560)
     $receipts = @(); $events = @()
     foreach ($i in 1..18) {
         $operation = "m01-ruling-$i"; $seq = $i * 2

@@ -3,7 +3,8 @@
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $script:AuthorityReadBudgetChars = 32000
-$script:AuthorityReadCeilingChars = 96000
+# Bounded open-stage headroom; sizing rationale and recovery: managed-resume.md.
+$script:AuthorityReadCeilingChars = 128000
 # Used only to verify a pre-2.60 pinned manifest before a classification-only migration.
 $script:AuthorityLegacyArtifactKinds = $false
 $script:AuthorityLegacyLifecycleLocators = $false
