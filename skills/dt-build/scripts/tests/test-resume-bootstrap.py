@@ -331,7 +331,7 @@ class StateDigestTests(unittest.TestCase):
 
     def test_long_run_history_is_deferred_without_duplicate_authority(self) -> None:
         self.populate_long_run()
-        result = self.digest()
+        result = subprocess.CompletedProcess([], 0, self.read_complete() + "\n", "")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertNotIn('Historical acceptance evidence.', result.stdout)
         self.assertNotIn('Deferred implementation detail.', result.stdout)
@@ -349,7 +349,7 @@ class StateDigestTests(unittest.TestCase):
         saved = json.loads(Path(live.group(1)).read_text())
         self.assertEqual([e['seq'] for e in saved['events']], [152, 153, 154, 155, 156])
         self.assertEqual(sorted(j['job_id'] for j in saved['jobs']), ['j-0039', 'j-0040'])
-        full = self.digest('-Full')
+        full = subprocess.CompletedProcess([], 0, self.read_complete('-Full') + "\n", "")
         self.assertEqual(full.returncode, 0, full.stderr)
         self.assertIn('"seq":156', full.stdout)
         self.assertNotIn('"seq":150,', full.stdout)
@@ -415,9 +415,16 @@ class StateDigestTests(unittest.TestCase):
             result = self.digest('-Part', str(part), '-ExpectSha', plan['sha256'])
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertIn(plan['sha256'], result.stdout.splitlines()[0])
-            self.assertLess(len(result.stdout), 22500)
+            self.assertLess(len(result.stdout.encode('utf-8')), 9000)
             parts.append(result.stdout.split('\n',1)[1].rstrip('\n') if part == plan['parts'] else result.stdout.split('\n',1)[1][:-1])
         self.assertIn(body.rstrip(), ''.join(parts))
+        # Completing the read must preserve the exact snapshot for recovery replay.
+        replay = []
+        for part in range(1, plan['parts'] + 1):
+            reread = self.digest('-Part', str(part), '-ExpectSha', plan['sha256'])
+            self.assertEqual(reread.returncode, 0, reread.stderr)
+            replay.append(reread.stdout.split('\n', 1)[1].split('\n\n## Final-part')[0].rstrip('\n') if part == plan['parts'] else reread.stdout.split('\n', 1)[1][:-1])
+        self.assertIn(body.rstrip(), ''.join(replay))
         self.assertNotEqual(self.digest('-Part',str(plan['parts'] + 1)).returncode, 0)
         self.assertNotEqual(self.digest('-Part', '1').returncode, 0)
         self.state.write_text(self.checkpoint.replace('current_milestone: M02', 'current_milestone: M03'))
@@ -425,6 +432,24 @@ class StateDigestTests(unittest.TestCase):
         self.assertNotEqual(changed.returncode, 0)
         self.assertEqual(changed.stdout, '')
         self.assertIn('DT_RESUME_CHANGED', changed.stderr)
+
+    def test_maximum_utf8_part_fits_codex_output_budget(self) -> None:
+        body = '界😀Exact restriction.\n' * 500
+        (self.run / 'build-plan.md').write_text(body)
+        plan_result = self.digest()
+        self.assertEqual(plan_result.returncode, 0, plan_result.stderr)
+        plan = json.loads(plan_result.stdout)
+        payloads = []
+        for part in range(1, plan['parts'] + 1):
+            result = self.digest('-Part', str(part), '-ExpectSha', plan['sha256'])
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertLess(len(result.stdout.encode('utf-8')), 9000)
+            payload = result.stdout.split('\n', 1)[1]
+            if part == plan['parts']:
+                payload = payload.split('\n\n\n## Final-part')[0]
+            payloads.append(payload[:-1])
+        self.assertTrue(any(len(p.encode('utf-8')) == 6000 for p in payloads))
+        self.assertIn(body, ''.join(payloads))
 
     def test_live_milestone_ids_and_annotations(self) -> None:
         for milestone in ('M2.1', 'M02a', 'phase-build', 'M03 (M02 done)'):
@@ -599,7 +624,7 @@ class StateDigestTests(unittest.TestCase):
         self.assertEqual(result.stdout, '')
         self.assertIn('DT_RESUME_CHANGED: run record', result.stderr)
 
-    def test_final_part_refreshes_jobs_events_and_deletes_private_snapshot(self) -> None:
+    def test_final_part_refreshes_jobs_events_and_retains_private_snapshot(self) -> None:
         plan = self.multipart_plan()
         cache = Path(self.env.get('XDG_DATA_HOME', str(Path.home() / '.local/share'))) / 'dt-build/coordinator-snapshots'
         snapshots = list(cache.glob(f"*-{plan['sha256']}.json"))
@@ -620,7 +645,9 @@ class StateDigestTests(unittest.TestCase):
         live = re.search(r'complete JSON: ([^\n]+\.live-final\.json)\)', tail)
         self.assertIsNotNone(live)
         self.assertEqual(json.loads(Path(live.group(1)).read_text())['events'][0]['seq'], 99)
-        self.assertFalse(snapshots[0].exists())
+        self.assertTrue(snapshots[0].exists())
+        replay = self.digest('-Part', '1', '-ExpectSha', plan['sha256'])
+        self.assertEqual(replay.returncode, 0, replay.stderr)
 
     def test_full_and_legacy_snapshots_keep_the_full_final_part(self) -> None:
         (self.run / 'build-plan.md').write_text('Mandatory restriction.\n' * 1400)

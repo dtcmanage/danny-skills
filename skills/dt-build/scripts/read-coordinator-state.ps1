@@ -21,6 +21,20 @@ $recordText = & (Join-Path $PSScriptRoot 'read-resume-record.ps1') -RunFolder $R
 $record = ($recordText -join "`n") | ConvertFrom-Json
 $fullRecord = $record | ConvertTo-Json -Depth 20 -Compress
 if ($Section -eq 'history') { $recordText; return }
+# Codex exec defaults to 10,000 output tokens; a UTF-8 byte ceiling is a
+# conservative token upper bound even for non-ASCII authority. Reserve 3,000
+# bytes for the header and refreshed evidence; never silently clip that evidence.
+$partByteLimit = 6000
+$displayByteLimit = 9000
+function Split-StateOutput([string]$Text) {
+    $bytes = [Text.Encoding]::UTF8.GetBytes($Text)
+    for ($offset = 0; $offset -lt $bytes.Length;) {
+        $end = [Math]::Min($offset + $partByteLimit, $bytes.Length)
+        while ($end -lt $bytes.Length -and ($bytes[$end] -band 0xC0) -eq 0x80) { $end-- }
+        [Text.Encoding]::UTF8.GetString($bytes, $offset, $end - $offset)
+        $offset = $end
+    }
+}
 function Get-StateStableCheckpoint([string]$Text) {
     return [regex]::Replace($Text, '(?m)^status_line:[^\r\n]*(?:\r?\n)?', '')
 }
@@ -149,9 +163,9 @@ if ($Part -gt 0) {
     # Rediscover known paths and boundary references, including files absent at part 0.
     $fresh = & (Join-Path $PSScriptRoot 'verify-authority-digest.ps1') -RunFolder $RunFolder -BuildStatePath $BuildStatePath -PreferDigest | ConvertFrom-Json
     if ($fresh.manifest_sha256 -cne $snapshot.manifest_sha256 -or (Get-StateAuthorityRecord $record) -cne $snapshot.authority_record) { throw 'DT_RESUME_CHANGED: authority changed; restart the complete read' }
-    $count = [int][Math]::Ceiling($snapshot.output.Length / 22000.0)
+    $chunks = @(Split-StateOutput $snapshot.output)
+    $count = $chunks.Count
     if ($Part -gt $count) { throw "DT_RESUME_PART: requested $Part; only $count parts" }
-    $start = ($Part - 1) * 22000
     $tail = ''
     if ($Part -eq $count) {
         # Fresh evidence is outside the hashed snapshot, explicitly labelled as the final read.
@@ -167,9 +181,14 @@ if ($Part -gt 0) {
     }
     $recheckText = & (Join-Path $PSScriptRoot 'read-resume-record.ps1') -RunFolder $RunFolder -RunId $RunId -BuildStatePath $BuildStatePath -CoordinatorId $CoordinatorId
     if (((($recheckText -join "`n") | ConvertFrom-Json) | ConvertTo-Json -Depth 20 -Compress) -cne $fullRecord) { throw 'DT_RESUME_CHANGED: run record changed during part collection' }
-    if ($Part -eq $count) { Remove-Item -LiteralPath $snapshotPath -Force }
-    "State digest part $Part/$count; sha256=$ExpectSha`n" + $snapshot.output.Substring($start, [Math]::Min(22000, $snapshot.output.Length - $start))
-    if ($tail) { $tail }
+    # Completion is not deletion: recovery may need every part again. Existing
+    # one-day garbage collection bounds retention; all freshness checks still run.
+    $display = "State digest part $Part/$count; sha256=$ExpectSha`n" + $chunks[$Part - 1] + "`n"
+    if ($tail) { $display += $tail + "`n" }
+    if ([Text.Encoding]::UTF8.GetByteCount($display) -gt $displayByteLimit) {
+        throw 'DT_RESUME_DISPLAY_BUDGET: refreshed evidence exceeds display budget; do not mark bootstrap'
+    }
+    [Console]::Out.Write($display)
     return
 }
 foreach ($required in @('build-state.md', 'build-plan.md')) {
@@ -298,8 +317,8 @@ if (-not $Full) {
     $output = $compact -join "`n`n"
 }
 # Never truncate an authorization source to fit the tool display. Large legacy runs use numbered parts.
-$limit = 22000
-$count = [int][Math]::Ceiling($output.Length / [double]$limit)
+$chunks = @(Split-StateOutput $output)
+$count = $chunks.Count
 $hash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($output))).ToLowerInvariant()
 if ($ExpectSha -and $ExpectSha -cne $hash) { throw 'DT_RESUME_CHANGED: digest sha256 mismatch; restart the complete read' }
 if ($count -gt 1) {
@@ -314,6 +333,6 @@ if ($count -gt 1) {
     Move-Item -LiteralPath $temporary -Destination $snapshotPath -Force
     $plan = [ordered]@{ state = 'mandatory_reads_pending'; parts = $count; chars = $output.Length; sha256 = $hash }
     if (-not $Full) { $plan.full_output_path = $paths.full }
-    $plan.instruction = 'Run this command with -Part 1 through parts and -ExpectSha <sha256 from this plan>. All parts serve one verified snapshot. Read every part in order. Authority or checkpoint changes require restarting. Do not mark-bootstrap before all parts are read.'
+    $plan.instruction = 'Run this command with -Part 1 through parts and -ExpectSha <sha256 from this plan>. All parts serve one verified snapshot. Read every part in order, completely and exactly; never summarize or omit text. Use one tool call per part with at least 10000 output tokens. On truncated/missing output or recovery, reread all parts from 1 using this plan (or create a fresh plan if expired). Authority or checkpoint changes require restarting. Do not mark-bootstrap before all parts are read.'
     $plan | ConvertTo-Json -Compress
 } else { [Console]::Out.WriteLine($output) }

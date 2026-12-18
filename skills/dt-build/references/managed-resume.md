@@ -202,3 +202,23 @@ host-wide grants in the canonical router state lift the usage threshold to 100%;
 expired or absent grants retain normal thresholds. Recorded vendor refusals and
 incidents still block. The watcher never creates or extends grants. The
 `DT_BUILD_VENDOR_LIMITS_SCRIPT` subprocess seam is reserved for isolated fixtures.
+
+### Multipart display and recovery
+
+Read each numbered part completely and exactly, without summarization. Use a
+separate tool call per part and request at least 10,000 output tokens. A truncated
+or missing response requires replay from part 1; completion does not consume the
+snapshot. Snapshots remain private temporary evidence under the existing one-day
+cleanup policy. If missing, generate a fresh plan and restart every part. Each
+replay rechecks lease, registration, runnable state, checkpoint and authority.
+
+The former reader used 22,000 UTF-16 characters plus an unbounded final evidence
+tail; its regression allowed 22,500 characters. Neither is a token bound. Repo
+Codex rollout fixtures record explicit `max_output_tokens` overrides, but do not
+establish a universal host ceiling. The current Codex exec tool documents a
+10,000-token default. Use 6,000 UTF-8 bytes per payload and a 9,000-byte ceiling
+for the entire numbered response, including header and refreshed evidence.
+UTF-8 bytes conservatively bound byte-tokenizer tokens; code points are never
+split. A smaller caller-selected limit can still truncate output. Oversized
+refreshed evidence fails closed before printing; it is never clipped or treated
+as a completed read. This does not change authority or permission checks.

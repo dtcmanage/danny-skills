@@ -1,5 +1,9 @@
 # dt-build — CHANGELOG
 
+## 2.77.3
+
+- Bound multipart bootstrap output by UTF-8 bytes and retain verified snapshots for complete recovery replay.
+
 ## 2.77.2
 
 - Anchor the shared watcher quota script to the resolved repository root; finalize watcher quota policy fixes.
