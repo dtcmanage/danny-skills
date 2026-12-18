@@ -1,5 +1,7 @@
 # dt-image-gen changelog
 
+- 0.4.22 (2026-12-18): Shared model-router drift check now compares like for like across outcome sources (plugin 1.4.62).
+
 - 0.4.21 (2026-12-18): AI-179: workers never interrupt gates, tests or builds (new worker rule); dispatch scans worker logs for Ctrl-C/kill (WORKER_SENT_INTERRUPT) and accepts a declared gate run (-GateLog) only from run-gate.sh exit file and the gate own GREEN/summary markers.
 
 - 0.4.20 (2026-12-16): Model router: per-category roster defaults and bench leaderboard page (M08)

@@ -1,5 +1,9 @@
 # dt-build — CHANGELOG
 
+## 2.76.10
+
+- Shared model-router drift check now compares like for like across outcome sources (plugin 1.4.62).
+
 ## 2.76.9
 
 - AI-179: workers never interrupt gates, tests or builds (new worker rule); dispatch scans worker logs for Ctrl-C/kill (WORKER_SENT_INTERRUPT) and accepts a declared gate run (-GateLog) only from run-gate.sh exit file and the gate own GREEN/summary markers.

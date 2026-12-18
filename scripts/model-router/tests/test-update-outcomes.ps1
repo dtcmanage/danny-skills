@@ -444,6 +444,29 @@ try {
         if ($case -eq 'known-bad' -and ($marks.Count -ne 1 -or $marks[0].recent_rate -ne 0)) { $unknownErrors.Add('known-bad: ten explicit rejections must flag at zero acceptance') }
     }
     Assert-True ($unknownErrors.Count -eq 0) ('own-dispatch acceptance denominators and sticky drift: ' + ($unknownErrors -join '; '))
+    # Like-for-like drift (2026-12-18): a lenient legacy dt-build prior window against a strict
+    # dispatch recent window must not read as drift unless the drop is a collapse; within one
+    # source the normal 15-point threshold applies.
+    foreach ($case in @(
+        @{ name='mixed-mild'; priorSource='dt-build'; recentPass=8; expect=0 },
+        @{ name='mixed-collapse'; priorSource='dt-build'; recentPass=6; expect=1 },
+        @{ name='same-source'; priorSource='dispatch'; recentPass=8; expect=1 })) {
+        $env:DT_MODEL_ROUTER_STATE = Join-Path $temp "like-$($case.name)"
+        $caseState = Get-RouterStateDir
+        $caseSources = Join-Path $caseState 'sources.json'
+        [IO.File]::WriteAllText($caseSources, '[]')
+        Write-RouterJsonAtomic (Join-Path $caseState 'roster.json') $roster
+        $holder = $roster.jobs.'deep-thinker'.first
+        $rows = foreach ($i in 1..10) {
+            [pscustomobject]@{key="$($case.priorSource):prior-$i";source=$case.priorSource;dispatch_id=$(if ($case.priorSource -eq 'dispatch') {"prior-$i"} else {$null});logical_task_id="ptask-$i";attempt=1;pass=$true;independent_acceptance=$(if ($case.priorSource -eq 'dispatch') {$true} else {$null});model=$holder;category='analysis';lane='claude';at='2026-08-01T12:00:00Z';failure_category=$null;execution_result='success'}
+            $ok = $i -le $case.recentPass
+            [pscustomobject]@{key="dispatch:recent-$i";source='dispatch';dispatch_id="recent-$i";logical_task_id="task-$i";attempt=1;pass=$ok;independent_acceptance=$ok;model=$holder;category='analysis';lane='claude';at='2026-09-25T12:00:00Z';failure_category=$null;execution_result='success'}
+        }
+        [IO.File]::WriteAllLines((Join-Path $caseState 'outcomes.jsonl'), [string[]]@($rows | ForEach-Object { $_ | ConvertTo-Json -Compress }))
+        $null = Update-RouterOutcomesLocked -Now $script:now -SourcesPath $caseSources
+        $marks = @(Read-RouterJsonArray (Join-Path $caseState 'drift-marks.json'))
+        Assert-True ($marks.Count -eq $case.expect) "like-for-like drift $($case.name): expected $($case.expect) marks, got $($marks.Count)"
+    }
     Write-Output "SUMMARY: $script:passed passed"
 } finally { Exit-RouterTestCodexHome $fixtureCodexHome;
     $env:DT_MODEL_ROUTER_STATE = $saved

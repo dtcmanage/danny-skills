@@ -314,9 +314,25 @@ function Update-RouterOutcomesLocked {
             $prior = @($group | Where-Object { ([datetime]$_.at) -ge $nowUtc.AddDays(-120) -and ([datetime]$_.at) -lt $nowUtc.AddDays(-30) })
             $drifting = $false
             $recentRate = if ($recent.Count -ge 10) { @($recent | Where-Object pass).Count / $recent.Count } else { $null }
-            if ($recent.Count -ge 10 -and $prior.Count -ge 10) {
-                $priorRate = @($prior | Where-Object pass).Count / $prior.Count
+            # Compare like for like: outcome sources grade differently (legacy dt-build rows pass on
+            # eventual milestone acceptance; dispatch rows pass only on first-attempt independent
+            # acceptance), so a window mix across sources reads as drift. Use the source with the
+            # most recent rows that has at least 10 rows in both windows. With no shared source, the
+            # mixed windows still flag a collapse, but only at a 30-point drop.
+            $sources = @($recent | ForEach-Object { [string](Get-RouterOutcomeValue $_ 'source') } | Sort-Object -Unique)
+            $best = $null
+            foreach ($src in $sources) {
+                $r = @($recent | Where-Object { [string](Get-RouterOutcomeValue $_ 'source') -ceq $src })
+                $p = @($prior | Where-Object { [string](Get-RouterOutcomeValue $_ 'source') -ceq $src })
+                if ($r.Count -ge 10 -and $p.Count -ge 10 -and (-not $best -or $r.Count -gt $best.recent.Count)) { $best = @{ recent = $r; prior = $p } }
+            }
+            if ($best) {
+                $recentRate = @($best.recent | Where-Object pass).Count / $best.recent.Count
+                $priorRate = @($best.prior | Where-Object pass).Count / $best.prior.Count
                 $drifting = (($priorRate - $recentRate) -ge (0.15 - 1e-9))
+            } elseif ($recent.Count -ge 10 -and $prior.Count -ge 10) {
+                $priorRate = @($prior | Where-Object pass).Count / $prior.Count
+                $drifting = (($priorRate - $recentRate) -ge (0.30 - 1e-9))
             }
             $declined = @($priorDeclines | Where-Object { $_.job -eq $job -and $_.model -eq $holder })
             if ($declined.Count -and $drifting) { $declines.Add($declined[0]); continue }
