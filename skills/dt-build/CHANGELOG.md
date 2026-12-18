@@ -1,5 +1,9 @@
 # dt-build — CHANGELOG
 
+## 2.76.11
+
+- Shared model router: guard-override.ps1 lifts the usage guard to 100% host-wide for every session on Danny's approval, until the weekly reset.
+
 ## 2.76.10
 
 - Shared model-router drift check now compares like for like across outcome sources (plugin 1.4.62).

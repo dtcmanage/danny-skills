@@ -1,6 +1,6 @@
 {
   "name": "danny-skills",
-  "version": "1.4.62",
+  "version": "1.4.63",
   "description": "Personal skill pack. Pipeline: dt-plan -> dt-visualize-plan -> optional dt-prototype -> dt-review -> dt-roadmap -> dt-build, with dt-visualize-design rendering finalized designs. Authoring: dt-tune (approval-gated SKILL.md amendments). Session hygiene: dt-session-audit (autonomous end-of-session capture across CLAUDE.md / MEMORY.md / CONTEXT.md / glossary.md), dt-memory-hygiene (periodic bloat cleanup), dt-handoff (single-use session continuity). Writing: dt-writing-draft and dt-writing-edit (sourced drafting and editing for letters, papers, copy). Visual: dt-image-gen (raster image generation via Codex's built-in gpt-image-2 engine, no API key). Git: start-work (tier-classified branch/worktree setup), git-sync-features, git-merge-feature (trunk-based feature workflow shared with Codex).",
   "author": {
     "name": "Danny Thai",
@@ -26,6 +26,7 @@
   ],
   "metadata": {
     "changelog": [
+      "1.4.63 dt-build 2.76.11, dt-review 1.19.24, dt-image-gen 0.4.23, dt-writing-draft 0.3.26, dt-writing-edit 0.4.26: model router, version policy: guard-override.ps1 (owner entry added) lifts the usage guard to 100% host-wide on Danny's approval until the weekly reset.",
       "1.4.62 dt-build 2.76.10, dt-review 1.19.23, dt-image-gen 0.4.22, dt-writing-draft 0.3.25, dt-writing-edit 0.4.25: model router drift check compares like for like; mixed legacy/dispatch windows flag only a 30-point collapse.",
       "1.4.61 model router, worker session isolation, version policy: AI-179 gate acceptance (owners for the new shared files; run-gate.sh exit file + gate GREEN/summary markers via -GateLog; undeclared gate runs refused) and worker interrupt detection (WORKER_SENT_INTERRUPT); workers never interrupt gates. dt-build 2.76.9, dt-review 1.19.22, dt-image-gen 0.4.21, dt-writing-draft 0.3.24, dt-writing-edit 0.4.24, dt-pipeline 0.2.8",
       "1.4.60 dt-build 2.76.8: bounded open-stage authority bootstrap headroom with full-read and refusal regression coverage.",

@@ -26,13 +26,27 @@ function Format-RouterUsageMessage {
 
 # The weekly-usage guard blocks a vendor at 95%. Codex runs further for cheap categories so
 # Claude quota is not spent on their fallback: mechanical (incl. extraction) to 99%, code-review
-# to 98% (Danny, 2026-12-08). DT_ROUTER_GUARD_OVERRIDE (comma-separated vendor names) raises that
-# vendor's guard to 100% for the current process only, on Danny's explicit instruction; recorded
-# refusal blocks still apply.
+# to 98% (Danny, 2026-12-08). On Danny's explicit approval the guard rises to 100% for a vendor two
+# ways: the shared override file <state>/guard-override.json (written by guard-override.ps1; every
+# session, director, coordinator and builder on the host reads it until it expires, Danny 2026-12-18),
+# or DT_ROUTER_GUARD_OVERRIDE (comma-separated vendors, this process and its children only). Recorded
+# refusal blocks still apply, so a vendor runs until it actually refuses at 100%.
+function Get-RouterGuardOverrideVendors {
+    $vendors = @(([string]$env:DT_ROUTER_GUARD_OVERRIDE).Split(',') | ForEach-Object { $_.Trim().ToLowerInvariant() } | Where-Object { $_ })
+    try {
+        $path = Join-Path (Get-RouterStatePath) 'guard-override.json'
+        if (Test-Path -LiteralPath $path) {
+            $now = [datetimeoffset]::UtcNow
+            foreach ($grant in @((Get-Content -LiteralPath $path -Raw | ConvertFrom-Json).grants)) {
+                if ($grant -and $grant.vendor -and $grant.expires_at_utc -and [datetimeoffset]$grant.expires_at_utc -gt $now) { $vendors += ([string]$grant.vendor).ToLowerInvariant() }
+            }
+        }
+    } catch { }
+    return @($vendors | Select-Object -Unique)
+}
 function Get-RouterGuardPercent {
     param([Parameter(Mandatory)][string]$Vendor, [string]$Category)
-    $override = @(([string]$env:DT_ROUTER_GUARD_OVERRIDE).Split(',') | ForEach-Object { $_.Trim().ToLowerInvariant() })
-    if ($override -contains $Vendor.ToLowerInvariant()) { return 100 }
+    if ((Get-RouterGuardOverrideVendors) -contains $Vendor.ToLowerInvariant()) { return 100 }
     if ($Vendor -ieq 'codex') {
         if ($Category -ieq 'mechanical') { return 99 }
         if ($Category -ieq 'code-review') { return 98 }
@@ -673,7 +687,7 @@ if ($MyInvocation.InvocationName -ne '.') {
         elseif ($RouterLimitsCliVendor -eq 'codex') { Get-RouterCodexUsage } else { Get-RouterClaudeUsage }
     $block = @(Read-RouterJsonArray -Path (Join-Path (Get-RouterStateDir) 'vendor-blocks.json') | Where-Object { $_.vendor -eq $RouterLimitsCliVendor -and ($_.reason -eq 'vendor_incident' -or [datetimeoffset]$_.reset_at_utc -gt [datetimeoffset]::UtcNow) } | Select-Object -First 1)
     $blocked = ($block.Count -gt 0 -or ($null -ne $usage -and $usage.used_percent -ge (Get-RouterGuardPercent -Vendor $RouterLimitsCliVendor)))
-    $result = [pscustomobject]@{ vendor=$RouterLimitsCliVendor; blocked=$blocked; reason=$(if ($block.Count) { $block[0].reason } elseif ($blocked) { if ($RouterLimitsCliVendor -eq 'claude') { 'Claude weekly usage at or above 95%' } else { 'Codex usage at or above 95%' } } else { $null }); used_percent=$(if ($null -ne $usage) { $usage.used_percent } else { $null }); left_percent=$(if ($null -ne $usage) { [Math]::Max(0.0, 100.0 - [double]$usage.used_percent) } else { $null }); usage=(Format-RouterUsageText -Usage $usage); resets_at_utc=$(if ($null -ne $usage) { $usage.resets_at_utc } else { $null }) }
+    $result = [pscustomobject]@{ vendor=$RouterLimitsCliVendor; blocked=$blocked; reason=$(if ($block.Count) { $block[0].reason } elseif ($blocked) { $pct = Get-RouterGuardPercent -Vendor $RouterLimitsCliVendor; if ($RouterLimitsCliVendor -eq 'claude') { "Claude weekly usage at or above $pct%" } else { "Codex usage at or above $pct%" } } else { $null }); used_percent=$(if ($null -ne $usage) { $usage.used_percent } else { $null }); left_percent=$(if ($null -ne $usage) { [Math]::Max(0.0, 100.0 - [double]$usage.used_percent) } else { $null }); usage=(Format-RouterUsageText -Usage $usage); resets_at_utc=$(if ($null -ne $usage) { $usage.resets_at_utc } else { $null }) }
     if ($RouterLimitsCliVendor -eq 'claude') { $result | Add-Member -NotePropertyName session_percent -NotePropertyValue $(if ($null -ne $usage) { $usage.session_percent } else { $null }) }
     $result | Add-Member -NotePropertyName observed_at_utc -NotePropertyValue $(if ($null -ne $usage -and $usage.PSObject.Properties['observed_at_utc']) { ([datetimeoffset]$usage.observed_at_utc).ToUniversalTime().ToString('o') } else { $null })
     if ($RouterLimitsCliJson) { $result | ConvertTo-Json -Compress -Depth 5 } else {

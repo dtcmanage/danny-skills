@@ -1,5 +1,7 @@
 # dt-review changelog
 
+- 1.19.24 (2026-12-18): Shared model router: guard-override.ps1 lifts the usage guard to 100% host-wide for every session on Danny's approval, until the weekly reset.
+
 - 1.19.23 (2026-12-18): Shared model-router drift check now compares like for like across outcome sources (plugin 1.4.62).
 
 - 1.19.22 (2026-12-18): AI-179: workers never interrupt gates, tests or builds (new worker rule); dispatch scans worker logs for Ctrl-C/kill (WORKER_SENT_INTERRUPT) and accepts a declared gate run (-GateLog) only from run-gate.sh exit file and the gate own GREEN/summary markers.

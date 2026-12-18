@@ -86,6 +86,13 @@ try {
     $env:DT_ROUTER_GUARD_OVERRIDE = 'codex'
     try { Assert-True ((Get-RouterGuardPercent -Vendor codex -Category mechanical) -eq 100 -and -not (Get-RouterVendorBlocked -Vendor codex -Category complex-coding)) 'override still raises every Codex category to 100' }
     finally { Remove-Item Env:DT_ROUTER_GUARD_OVERRIDE -ErrorAction SilentlyContinue }
+    $grantScript = Join-Path (Split-Path -Parent $PSScriptRoot) 'guard-override.ps1'
+    $null = & pwsh -NoProfile -File $grantScript -Vendor codex -Reason 'test approval' -Hours 1
+    Assert-True ((Get-RouterGuardPercent -Vendor codex -Category complex-coding) -eq 100 -and -not (Get-RouterVendorBlocked -Vendor codex -Category complex-coding) -and (Get-RouterGuardPercent -Vendor claude) -eq 95) 'shared override file lifts only the granted vendor to 100 for every process'
+    $null = & pwsh -NoProfile -File $grantScript -Clear
+    Assert-True ((Get-RouterGuardPercent -Vendor codex -Category complex-coding) -eq 95 -and (Get-RouterVendorBlocked -Vendor codex -Category complex-coding)) 'clearing the override restores the 95 guard'
+    Write-RouterJsonAtomic -Path (Join-Path $state 'guard-override.json') -Value ([pscustomobject]@{ grants=@([pscustomobject]@{ vendor='codex'; expires_at_utc=[datetimeoffset]::UtcNow.AddMinutes(-1).ToString('o'); reason='old' }) })
+    Assert-True ((Get-RouterGuardPercent -Vendor codex) -eq 95) 'expired override grant is ignored'
     $stream = [IO.FileStream]::new($file,[IO.FileMode]::Open,[IO.FileAccess]::Write,[IO.FileShare]::ReadWrite)
     try { Assert-True ((Get-RouterCodexUsage).used_percent -eq 95) 'live writer does not prevent shared read' }
     finally { $stream.Dispose() }
