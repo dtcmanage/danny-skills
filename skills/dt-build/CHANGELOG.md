@@ -1,5 +1,10 @@
 # dt-build — CHANGELOG
 
+## 2.77.0
+
+- AI-72: read-coordinator-state prints a compact display by default (run identity, one-line jobs/events, grouped unresolved candidates; every authority block byte-identical; complete full output, record, live JSON and diagnostics written to private files; -Full restores the old text). read-coordinator-rulebook prints each section once per session (CLAUDE_CODE_SESSION_ID or CODEX_THREAD_ID, transcript-proven; full again after compaction, on change, or with -Full).
+- SKILL.md word headroom: the guard-override procedure moved verbatim to references/model-router/README.md § Guard override; SKILL.md keeps a pointer with the rule that it runs only on Danny's explicit approval. Compatibility note shortened.
+
 ## 2.76.11
 
 - Shared model router: guard-override.ps1 lifts the usage guard to 100% host-wide for every session on Danny's approval, until the weekly reset.

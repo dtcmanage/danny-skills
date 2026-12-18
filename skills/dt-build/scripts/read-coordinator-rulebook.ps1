@@ -1,9 +1,12 @@
 #Requires -Version 7.0
 # Render scoped rules from their authoritative sources. Entry is the bootstrap read only.
+# Each section prints once per session (rulebook-load-cache.ps1): a proven repeat load of
+# unchanged text prints a one-line notice. -Full always prints the complete section.
 param(
     [ValidateSet('codex', 'claude')][string]$CoordinatorHost = 'codex',
     [ValidateSet('entry','authority','execution','routing','context','guardrails','adapter','worker-briefs','checkpoint','lane-health','worker-authority','roll-forward','local-work','operator-actions','fast-lane','shared','propagation')]
-    [string]$Section = 'entry'
+    [string]$Section = 'entry',
+    [switch]$Full
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -66,6 +69,9 @@ if ($Section -eq 'entry') {
     $parts.Add((Get-RuleSection $source $catalog[$Section][0] $catalog[$Section][1]))
 }
 $output = $parts -join "`n`n"
+. (Join-Path $PSScriptRoot 'rulebook-load-cache.ps1')
+# The budget applies to the complete printed text, end marker included, on every load.
+$marked = "$output`n`n$(Get-RulebookEndMarker -CoordinatorHost $CoordinatorHost -Section $Section -Sha (Get-RulebookTextHash $output))"
 # Below Claude's 30k-character display ceiling, with room for tool framing. Never truncate policy.
-if ($Section -eq 'entry' -and $output.Length -gt 20000) { throw "DT_BUILD_ENTRY_DISPLAY_BUDGET: $($output.Length) characters exceeds 20000; split an on-demand section" }
-[Console]::Out.WriteLine($output)
+if ($Section -eq 'entry' -and $marked.Length -gt 20000) { throw "DT_BUILD_ENTRY_DISPLAY_BUDGET: $($marked.Length) characters exceeds 20000; split an on-demand section" }
+[Console]::Out.WriteLine((Resolve-RulebookDisplay -Text $output -CoordinatorHost $CoordinatorHost -Section $Section -Version $version -Full:$Full))

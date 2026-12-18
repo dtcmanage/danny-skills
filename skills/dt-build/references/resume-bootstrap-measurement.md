@@ -58,8 +58,10 @@ fixture's prior failure was its two rendered-rulebook assertions; its 67 process
 checks passed, including same-PID continuation and the watcher/lease behavior.
 
 `read-coordinator-state.ps1` verifies registration, watcher lease and runnable
-state, emits the complete checkpoint/run records/approvals/notes, exact current
-milestone rows, verified authority index and every mandatory original. Legacy
+state, emits the complete checkpoint/approvals/notes, a compact run identity and
+job/event view (complete record and JSON on disk at printed paths; `-Full` prints
+them inline), exact current milestone rows, verified authority index and every
+mandatory original. Legacy
 artifact locators (`roadmap_path`, `design_path`, `plan_path`) stay pinned and
 indexed without being mistaken for the newest stop boundary. Lifecycle plans,
 inherited artifacts, boundary references and explicit full-read directives remain

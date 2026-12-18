@@ -1,6 +1,8 @@
 """Observed marker regressions; fixtures never invoke a model or alert transport."""
 from __future__ import annotations
 import importlib.util
+import collections
+import hashlib
 import json
 from pathlib import Path
 import tempfile
@@ -39,7 +41,7 @@ class BootstrapTests(unittest.TestCase):
     def test_entry_ceiling_both_hosts(self) -> None:
         for host in ('claude', 'codex'):
             with self.subTest(host=host):
-                result = subprocess.run(['pwsh', '-NoProfile', '-File', str(SCRIPT.parent / 'read-coordinator-rulebook.ps1'), '-CoordinatorHost', host], check=True, capture_output=True, text=True)
+                result = subprocess.run(['pwsh', '-NoProfile', '-File', str(SCRIPT.parent / 'read-coordinator-rulebook.ps1'), '-CoordinatorHost', host, '-Full'], check=True, capture_output=True, text=True)
                 self.assertLessEqual(len(result.stdout), 20000)
 
     def test_launcher_orders_only_bootstrap_reads_before_marker(self) -> None:
@@ -53,13 +55,13 @@ class BootstrapTests(unittest.TestCase):
         self.assertIn('Never run dt-job resume, approve, delegate or hold.', prompt)
 
     def test_policy_and_execution_load_only_on_demand(self) -> None:
-        entry = subprocess.run(['pwsh','-NoProfile','-File',str(SCRIPT.parent/'read-coordinator-rulebook.ps1')],check=True,capture_output=True,text=True).stdout
+        entry = subprocess.run(['pwsh','-NoProfile','-File',str(SCRIPT.parent/'read-coordinator-rulebook.ps1'),'-Full'],check=True,capture_output=True,text=True).stdout
         for body in ('6. Execute milestones', '## Frontmatter fields', '## The `_log.md` friction-note convention'):
             self.assertNotIn(body, entry)
         self.assertIn('git-workflow.md before actual git actions', entry)
         self.assertIn('model-routing.md before dispatch', entry)
         self.assertIn('build-process.md before starting a new build or close-out', entry)
-        execution = subprocess.run(['pwsh','-NoProfile','-File',str(SCRIPT.parent/'read-coordinator-rulebook.ps1'),'-Section','execution'],check=True,capture_output=True,text=True).stdout
+        execution = subprocess.run(['pwsh','-NoProfile','-File',str(SCRIPT.parent/'read-coordinator-rulebook.ps1'),'-Section','execution','-Full'],check=True,capture_output=True,text=True).stdout
         self.assertIn('6. Execute milestones', execution)
         self.assertIn('## Carry on', execution)
 
@@ -166,6 +168,9 @@ class StateDigestTests(unittest.TestCase):
         self.checkpoint = f'run_status: runnable\nlast_consumed_event_seq: 0\ncurrent_milestone: M02\nroadmap_path: {self.roadmap}\ndesign_path: {self.design}\nBoundary: local only; never deploy.\n'
         self.state.write_text(self.checkpoint)
         self.env = dict(os.environ, DT_BUILD_STATE_DIR=str(self.root / 'registry'))
+        if os.name != 'nt':
+            # Private snapshot and compact-display files stay inside the fixture.
+            self.env['XDG_DATA_HOME'] = str(self.root / 'xdg-data')
         for key in ('DT_BUILD_COORDINATOR_ID', 'DT_JOB_ID'):
             self.env.pop(key, None)
         result = self.call('dt-job.ps1', 'register-run', '-Managed', '-PinnedHost', 'codex', '-Json', '-RunFolder', str(self.run), '-RunId', 'digest-test', '-BuildStatePath', str(self.state))
@@ -334,11 +339,26 @@ class StateDigestTests(unittest.TestCase):
         original = result.stdout.split('## Mandatory original (full): ' + str(self.run / 'operator-notes.json'), 1)[1]
         self.assertEqual(original.count('Standing restriction: local only.'), 5335 // 32)
         self.assertIn('device-test', result.stdout)
-        self.assertIn('"seq":156', result.stdout)
-        self.assertNotIn('"seq":150,', result.stdout)
-        self.assertIn('"status":"running"', result.stdout)
-        self.assertIn('"status":"blocked"', result.stdout)
-        self.assertIn('waiting for dependency', result.stdout)
+        # Compact default: one line per live job and per event, complete JSON on disk.
+        self.assertIn('\nevent 156 ', result.stdout)
+        self.assertNotIn('\nevent 150 ', result.stdout)
+        self.assertIn('\njob j-0039 running worker depends_on=[] reason=-', result.stdout)
+        self.assertIn('\njob j-0040 blocked worker depends_on=[j-0039] reason=waiting for dependency', result.stdout)
+        live = re.search(r'## Live jobs and latest five events \(evidence only; complete JSON: ([^\n]+)\)', result.stdout)
+        self.assertIsNotNone(live)
+        saved = json.loads(Path(live.group(1)).read_text())
+        self.assertEqual([e['seq'] for e in saved['events']], [152, 153, 154, 155, 156])
+        self.assertEqual(sorted(j['job_id'] for j in saved['jobs']), ['j-0039', 'j-0040'])
+        full = self.digest('-Full')
+        self.assertEqual(full.returncode, 0, full.stderr)
+        self.assertIn('"seq":156', full.stdout)
+        self.assertNotIn('"seq":150,', full.stdout)
+        self.assertIn('"status":"running"', full.stdout)
+        self.assertIn('"status":"blocked"', full.stdout)
+        self.assertIn('waiting for dependency', full.stdout)
+        pointer = re.search(r'Complete full-format output: ([^\n]+)', result.stdout)
+        self.assertIsNotNone(pointer)
+        self.assertEqual(Path(pointer.group(1)).read_text() + '\n', full.stdout)
 
     def test_complete_authority_compact_navigation_no_dispatch(self) -> None:
         result = self.digest()
@@ -504,6 +524,7 @@ class StateDigestTests(unittest.TestCase):
         marker = '# Recheck after collecting sources;'
         (shadow / 'read-coordinator-state.ps1').write_text(reader.replace(marker, mutation + '\n' + marker))
         (shadow / 'dt-job.ps1').write_text(f". '{SCRIPT.parent / 'dt-job.ps1'}' @args\n")
+        (shadow / 'authority-digest.ps1').write_text(f". '{SCRIPT.parent / 'authority-digest.ps1'}'\n")
         for name in ('read-resume-record.ps1', 'build-authority-digest.ps1', 'verify-authority-digest.ps1', 'read-authority-digest.ps1', 'read-authority-original.ps1'):
             body = f"& '{SCRIPT.parent / name}' @args\n"
             if omit_mandatory and name == 'verify-authority-digest.ps1':
@@ -563,6 +584,13 @@ class StateDigestTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         for text in ('Never merge', 'context stop needs review', '"operation":"ship"'):
             self.assertIn(text, result.stdout)
+        identity = result.stdout.split('## Verified run identity and recovery navigation (compact;', 1)[1].split('\n## ', 1)[0]
+        self.assertIn('\napprovals: {"awaiting":{"operation":"ship"},"approvals":[{"operation":"local","seq":7}],', identity)
+        self.assertIn('\noperator_notes: [{"text":"Never merge"}]', identity)
+        record = json.loads(Path(re.search(r' complete record JSON: ([^\n]+\.record\.json)\)', identity).group(1)).read_text())
+        self.assertEqual(record['operator_notes'], [{'text': 'Never merge'}])
+        self.assertEqual(json.loads(identity.split('\napprovals: ', 1)[1].split('\n', 1)[0]), record['approvals'])
+        self.assertIn('context stop needs review', identity.split('\ncontext_wall: ', 1)[1].split('\n', 1)[0])
 
     def test_full_record_recheck_catches_unpinned_context_wall(self) -> None:
         path = self.shadow_reader(f"[IO.File]::WriteAllText('{self.run / 'context-wall.json'}', '{{\"reason\":\"new context stop\"}}')")
@@ -573,9 +601,11 @@ class StateDigestTests(unittest.TestCase):
 
     def test_final_part_refreshes_jobs_events_and_deletes_private_snapshot(self) -> None:
         plan = self.multipart_plan()
-        cache = Path(os.environ.get('XDG_DATA_HOME', str(Path.home() / '.local/share'))) / 'dt-build/coordinator-snapshots'
+        cache = Path(self.env.get('XDG_DATA_HOME', str(Path.home() / '.local/share'))) / 'dt-build/coordinator-snapshots'
         snapshots = list(cache.glob(f"*-{plan['sha256']}.json"))
         self.assertEqual(len(snapshots), 1)
+        self.assertEqual(json.loads(snapshots[0].read_text())['mode'], 'compact')
+        self.assertTrue(Path(plan['full_output_path']).is_file())
         if os.name != 'nt':
             self.assertEqual(cache.stat().st_mode & 0o777, 0o700)
         jobs = self.run / 'jobs'
@@ -585,9 +615,34 @@ class StateDigestTests(unittest.TestCase):
         result = self.digest('-Part', str(plan['parts']), '-ExpectSha', plan['sha256'])
         self.assertEqual(result.returncode, 0, result.stderr)
         tail = result.stdout.split('## Final-part refreshed evidence', 1)[1]
-        self.assertIn('fresh stop', tail)
-        self.assertIn('"seq":99', tail)
+        self.assertIn('\njob j-0041 blocked worker depends_on=[] reason=fresh stop', tail)
+        self.assertIn('\nevent 99 ', tail)
+        live = re.search(r'complete JSON: ([^\n]+\.live-final\.json)\)', tail)
+        self.assertIsNotNone(live)
+        self.assertEqual(json.loads(Path(live.group(1)).read_text())['events'][0]['seq'], 99)
         self.assertFalse(snapshots[0].exists())
+
+    def test_full_and_legacy_snapshots_keep_the_full_final_part(self) -> None:
+        (self.run / 'build-plan.md').write_text('Mandatory restriction.\n' * 1400)
+        cache = Path(self.env.get('XDG_DATA_HOME', str(Path.home() / '.local/share'))) / 'dt-build/coordinator-snapshots'
+        for legacy in (False, True):
+            with self.subTest(legacy=legacy):
+                result = self.digest('-Full')
+                self.assertEqual(result.returncode, 0, result.stderr)
+                plan = json.loads(result.stdout)
+                self.assertNotIn('full_output_path', plan)
+                snapshot = next(cache.glob(f"*-{plan['sha256']}.json"))
+                record = json.loads(snapshot.read_text())
+                self.assertEqual(record['mode'], 'full')
+                if legacy:
+                    # A snapshot written before display modes existed has no mode: it stays full format.
+                    del record['mode']
+                    snapshot.write_text(json.dumps(record))
+                (self.run / 'jobs').mkdir(exist_ok=True)
+                (self.run / 'jobs' / 'events.jsonl').write_text('{"seq":99,"type":"blocked","job_id":"j-0041"}\n')
+                final = self.digest('-Part', str(plan['parts']), '-ExpectSha', plan['sha256'])
+                self.assertEqual(final.returncode, 0, final.stderr)
+                self.assertIn('"seq":99', final.stdout.split('## Final-part refreshed evidence', 1)[1])
 
     def test_multipart_rechecks_unpinned_context_wall(self) -> None:
         plan = self.multipart_plan()
@@ -746,6 +801,248 @@ class StateDigestTests(unittest.TestCase):
         self.assertIn('## Mandatory original (full): ' + str(self.boundary), result.stdout)
         self.assertIn('Current boundary: never push or deploy.', result.stdout)
         self.assertNotIn('## Mandatory original (full): ' + str(self.roadmap), result.stdout)
+
+    def read_complete(self, *args: str) -> str:
+        """Complete displayed text of one state read: single output, or every part joined."""
+        result = self.digest(*args)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        try:
+            plan = json.loads(result.stdout)
+        except json.JSONDecodeError:
+            return result.stdout[:-1] if result.stdout.endswith('\n') else result.stdout
+        text = ''
+        for part in range(1, plan['parts'] + 1):
+            served = self.digest(*args, '-Part', str(part), '-ExpectSha', plan['sha256'])
+            self.assertEqual(served.returncode, 0, served.stderr)
+            body = served.stdout.split('\n', 1)[1]
+            body = body.split('\n\n## Final-part refreshed evidence', 1)[0] if part == plan['parts'] else body
+            text += body[:-1] if body.endswith('\n') else body
+        self.assertEqual(hashlib.sha256(text.encode()).hexdigest(), plan['sha256'], 'sha is computed over the displayed text')
+        return text
+
+    def diagnostics_fixture(self) -> None:
+        rows = json.loads((Path(__file__).parent / 'fixtures/authority-discovery-category-exceptions.json').read_text())['rows']
+        prose = '\n'.join(f"Observed artifact `{row['candidate']}`." for row in rows)
+        # Repeats make one candidate appear many times; absolute paths share a parent.
+        repeated = '\n'.join(f'Evidence `{self.root}/evidence/shared-log-{i % 4}.md`.' for i in range(40))
+        self.design.write_text(prose + '\n' + repeated + '\n')
+        self.roadmap.write_text(self.roadmap.read_text() + '\n## Generic prose\n' + prose + '\n' + repeated + '\n')
+
+    def test_compact_display_keeps_every_authority_block_byte_identical(self) -> None:
+        self.diagnostics_fixture()
+        (self.run / 'operator-notes.json').write_text(json.dumps({'notes': [{'id': 'n-1', 'text': 'Standing: never deploy. ' * 40}]}))
+        for multipart in (False, True):
+            with self.subTest(multipart=multipart):
+                if multipart:
+                    (self.run / 'build-plan.md').write_text('Mandatory restriction.\n' * 1400)
+                    # A changed original fails closed against the published digest; republish it.
+                    for name in ('authority-digest.md', 'authority-digest.json', 'authority-digest.json.sha256'):
+                        (self.run / name).unlink()
+                compact = self.read_complete()
+                full = self.read_complete('-Full')
+                if multipart:
+                    self.assertGreater(len(compact), 22000)
+                self.assertLess(len(compact), len(full))
+                # Every mandatory original, in order, is byte-identical (the tail after the first one).
+                marker = '\n\n## Mandatory original (full): '
+                self.assertIn(marker, full)
+                self.assertEqual(compact[compact.index(marker):], full[full.index(marker):])
+                for name in ('approvals.json', 'operator-notes.json', 'build-state.md', 'build-plan.md'):
+                    self.assertEqual(compact.count(marker + str(self.run / name) + '\n'), 1, name)
+                checkpoint = full.split('## Checkpoint (full): ', 1)[1].split('\n\n## Verified run identity', 1)[0]
+                self.assertIn('## Checkpoint (full): ' + checkpoint + '\n\n## Verified run identity', compact)
+                rows = full.split('## Current roadmap rows', 1)[1].split('\n## Diagnostics\n', 1)[0]
+                self.assertIn('## Current roadmap rows' + rows + '\n## Diagnostics\n', compact)
+                # Only the unresolved-candidate list is compacted; its complete rows are on disk.
+                manifest = json.loads((self.run / 'authority-digest.json').read_text())
+                diagnostics = manifest['diagnostics']
+                self.assertGreater(len(diagnostics), 100)
+                section = compact.split('\n## Diagnostics\n', 1)[1].split(marker, 1)[0]
+                self.assertIn(f'Compact view: {len(diagnostics)} candidates, ', section)
+                listed = re.search(r'Complete list \(every row, verbatim\): ([^\n]+)', section)
+                self.assertIsNotNone(listed)
+                full_rows = full.split('\n## Diagnostics\n', 1)[1].split(marker, 1)[0].split('\n', 1)[1]
+                self.assertEqual(Path(listed.group(1)).read_text(), full_rows.rstrip('\n') + '\n')
+                aliases = dict(re.findall(r'^(\$A\d)=(.+)$', section, re.M))
+                shown = collections.Counter()
+                for count, candidate in re.findall(r'^  - (?:(\d+)x )?`(.*)`$', section, re.M):
+                    for alias, parent in aliases.items():
+                        if candidate.startswith(alias + '/'):
+                            candidate = parent + candidate[len(alias):]
+                    shown[candidate] += int(count or 1)
+                expected = collections.Counter(row['candidate'] for row in diagnostics)
+                self.assertEqual(shown, expected)
+                # A repeated absolute candidate is listed once, with its count, under its parent alias.
+                repeated = str(self.root / 'evidence' / 'shared-log-0.md')
+                alias = next(name for name, parent in aliases.items() if parent == str(self.root / 'evidence'))
+                self.assertIn(f'\n  - {expected[repeated]}x `{alias}/shared-log-0.md`\n', section)
+                self.assertGreater(expected[repeated], 1)
+                self.assertEqual(section.count(f'`{alias}/shared-log-0.md`'), 1)
+
+    def test_compact_display_never_changes_authority_files(self) -> None:
+        self.diagnostics_fixture()
+        self.assertEqual(self.digest('-Full').returncode, 0)
+        names = ('authority-digest.md', 'authority-digest.json', 'authority-digest.json.sha256')
+        before = {name: (self.run / name).read_bytes() for name in names}
+        verified = self.call('verify-authority-digest.ps1', '-RunFolder', str(self.run), '-BuildStatePath', str(self.state), '-PreferDigest')
+        self.assertEqual(verified.returncode, 0, verified.stderr)
+        self.assertEqual(self.digest().returncode, 0)
+        self.assertEqual({name: (self.run / name).read_bytes() for name in names}, before)
+        again = self.call('verify-authority-digest.ps1', '-RunFolder', str(self.run), '-BuildStatePath', str(self.state), '-PreferDigest')
+        self.assertEqual(json.loads(again.stdout)['manifest_sha256'], json.loads(verified.stdout)['manifest_sha256'])
+        # The standalone digest reader still prints the published Markdown unchanged.
+        reader = self.call('read-authority-digest.ps1', '-RunFolder', str(self.run), '-BuildStatePath', str(self.state), '-PreferDigest')
+        self.assertEqual(reader.returncode, 0, reader.stderr)
+        self.assertIn('\n## Diagnostics\n', reader.stdout)
+        self.assertNotIn('Compact view:', reader.stdout)
+
+    def test_diagnostics_grouping_counts_and_clipping(self) -> None:
+        script = r"""
+. '%s'
+$rows = @(
+  [pscustomobject]@{ source='a'; candidate='/srv/long/parent/folder/x.md'; resolved=$null; reason='non_authority_reference'; required=$false },
+  [pscustomobject]@{ source='b'; candidate='/srv/long/parent/folder/x.md'; resolved=$null; reason='non_authority_reference'; required=$false },
+  [pscustomobject]@{ source='c'; candidate='/srv/long/parent/folder/y.md'; resolved=$null; reason='non_authority_reference'; required=$false },
+  [pscustomobject]@{ source='d'; candidate=("first line " + ('w' * 200) + "`nsecond`nthird"); resolved=$null; reason='evidence_only'; required=$false },
+  [pscustomobject]@{ source='e'; candidate=('z' * 300); resolved=$null; reason='evidence_only'; required=$false },
+  [pscustomobject]@{ source='f'; candidate='gates/g.json'; resolved=$null; reason='non_authority_reference'; required=$false; waiver_rule='rule-1' }
+)
+$full = "# Authority digest`nBody`n`n## Diagnostics`nUnresolved candidates:`n" + ((@($rows | ForEach-Object { Get-AuthorityDiagnosticDisplayLine $_ }) -join "`n") + "`n")
+$compact = ConvertTo-AuthorityDigestDisplay -Text $full -Diagnostics $rows -FullListPointer '/tmp/list.md'
+$mismatch = ConvertTo-AuthorityDigestDisplay -Text ($full + 'extra') -Diagnostics $rows -FullListPointer '/tmp/list.md'
+$missing = ConvertTo-AuthorityDigestDisplay -Text $full -Diagnostics @($rows | Select-Object -First 5) -FullListPointer '/tmp/list.md'
+[ordered]@{ compact = $compact; mismatch = ($mismatch -ceq ($full + 'extra')); missing = ($missing -ceq $full) } | ConvertTo-Json -Compress
+""" % (SCRIPT.parent / 'authority-digest.ps1')
+        result = subprocess.run(['pwsh', '-NoProfile', '-Command', script], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        data = json.loads(result.stdout)
+        self.assertTrue(data['mismatch'], 'unexpected tail keeps the full text')
+        self.assertTrue(data['missing'], 'rows missing from the display keep the full text')
+        compact = data['compact']
+        self.assertTrue(compact.startswith('# Authority digest\nBody\n\n## Diagnostics\nUnresolved candidates:\n'))
+        self.assertIn('Compact view: 6 candidates, 5 distinct. non_authority_reference: 3 (2 distinct); evidence_only: 2 (2 distinct); non_authority_reference [waiver: rule-1]: 1 (1 distinct).', compact)
+        self.assertIn('Complete list (every row, verbatim): /tmp/list.md', compact)
+        self.assertNotIn('$A0=', compact, 'a parent needs three rows before it is abbreviated')
+        self.assertIn('\n- non_authority_reference: 3\n  - 2x `/srv/long/parent/folder/x.md`\n  - `/srv/long/parent/folder/y.md`\n', compact)
+        self.assertIn('  - `first line ' + 'w' * 149 + '...` (3 lines)\n', compact)
+        self.assertIn('  - `' + 'z' * 160 + '...` (300 chars)\n', compact)
+        self.assertIn('- non_authority_reference [waiver: rule-1]: 1\n  - `gates/g.json`\n', compact)
+        self.assertNotIn('second', compact)
+
+
+class RulebookLoadTests(unittest.TestCase):
+    """Once-per-session rulebook loads, proven against the session transcript."""
+    SID = '0e8f3c2a-1111-4222-8333-944455556666'
+    THREAD = '01a2b3c4-d5e6-7f80-9a1b-2c3d4e5f6a7b'
+
+    def setUp(self) -> None:
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.env = {k: v for k, v in os.environ.items() if k not in ('CLAUDE_CODE_SESSION_ID', 'CODEX_THREAD_ID')}
+        self.env.update(CLAUDE_CONFIG_DIR=str(self.root / 'claude'), CODEX_HOME=str(self.root / 'codex'),
+                        DT_BUILD_RULEBOOK_CACHE_DIR=str(self.root / 'cache'))
+        self.transcript = self.root / 'claude' / 'projects' / 'fixture-project' / f'{self.SID}.jsonl'
+        self.transcript.parent.mkdir(parents=True)
+        self.transcript.write_text('{"type":"user","message":{"role":"user","content":"start"}}\n')
+        self.rollout = self.root / 'codex' / 'sessions' / '2026' / '12' / '18' / f'rollout-2026-12-18T08-00-00-{self.THREAD}.jsonl'
+        self.rollout.parent.mkdir(parents=True)
+        self.rollout.write_text(json.dumps({'type': 'session_meta', 'payload': {'id': self.THREAD}}) + '\n')
+
+    def load(self, *args: str, session: str = 'claude', host: str = 'claude') -> str:
+        env = dict(self.env)
+        if session == 'claude':
+            env['CLAUDE_CODE_SESSION_ID'] = self.SID
+        elif session == 'codex':
+            env['CODEX_THREAD_ID'] = self.THREAD
+        result = subprocess.run(['pwsh', '-NoProfile', '-File', str(SCRIPT.parent / 'read-coordinator-rulebook.ps1'), '-CoordinatorHost', host, *args],
+                                env=env, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return result.stdout
+
+    def seen_by_claude(self, text: str) -> None:
+        row = {'type': 'user', 'message': {'role': 'user', 'content': [{'type': 'tool_result', 'tool_use_id': 't', 'content': text}]}}
+        with self.transcript.open('a') as handle:
+            handle.write(json.dumps(row) + '\n')
+
+    def seen_by_codex(self, text: str) -> None:
+        row = {'type': 'response_item', 'payload': {'type': 'function_call_output', 'call_id': 'c', 'output': text}}
+        with self.rollout.open('a') as handle:
+            handle.write(json.dumps(row) + '\n')
+
+    @staticmethod
+    def notice(text: str) -> str:
+        version = re.match(r'dt-build (\S+); section: ', text).group(1)
+        sha = re.search(r'\[dt-build rulebook \S+ sha ([0-9a-f]{12}) complete\]\n$', text).group(1)
+        return f'dt-build {version} section routing already loaded this session (sha {sha}); unchanged. Rerun with -Full to print it again.\n'
+
+    def test_no_session_always_prints_full(self) -> None:
+        first = self.load('-Section', 'routing', session='')
+        self.seen_by_claude(first)
+        self.assertEqual(self.load('-Section', 'routing', session=''), first)
+        self.assertIn('## Model routing', first)
+        self.assertFalse((self.root / 'cache').exists())
+
+    def test_once_per_session_then_full_on_request(self) -> None:
+        first = self.load('-Section', 'routing')
+        self.assertIn('## Model routing', first)
+        self.assertRegex(first, r'\n\n\[dt-build rulebook claude/routing sha [0-9a-f]{12} complete\]\n$')
+        self.assertEqual(self.load('-Section', 'routing'), first, 'not shown to the model yet: print again')
+        self.seen_by_claude(first.rstrip('\n'))
+        self.assertEqual(self.load('-Section', 'routing'), self.notice(first))
+        self.assertEqual(self.load('-Section', 'routing'), self.notice(first))
+        self.assertEqual(self.load('-Section', 'routing', '-Full'), first)
+        # Other sections are tracked separately.
+        self.assertIn('## Context discipline', self.load('-Section', 'context') + self.load('-Section', 'context', '-Full'))
+
+    def test_truncated_or_persisted_output_prints_full(self) -> None:
+        first = self.load('-Section', 'routing')
+        lines = first.rstrip('\n').split('\n')
+        self.seen_by_claude('\n'.join(lines[:3] + ['... output truncated ...'] + lines[-2:]))
+        self.assertEqual(self.load('-Section', 'routing'), first)
+        self.seen_by_claude(first[:2000] + '\n<persisted-output>preview only</persisted-output>')
+        self.assertEqual(self.load('-Section', 'routing'), first)
+
+    def test_changed_text_prints_full(self) -> None:
+        first = self.load('-Section', 'routing')
+        self.seen_by_claude(first.rstrip('\n'))
+        cache = next((self.root / 'cache').rglob('claude-routing.json'))
+        record = json.loads(cache.read_text())
+        record['sha256'] = '0' * 64  # the cached load saw different text
+        cache.write_text(json.dumps(record))
+        self.assertEqual(self.load('-Section', 'routing'), first)
+
+    def test_compaction_after_load_prints_full(self) -> None:
+        first = self.load('-Section', 'routing')
+        self.seen_by_claude(first.rstrip('\n'))
+        self.assertEqual(self.load('-Section', 'routing'), self.notice(first))
+        with self.transcript.open('a') as handle:
+            handle.write(json.dumps({'type': 'system', 'subtype': 'compact_boundary', 'content': 'Conversation compacted'}) + '\n')
+        self.assertEqual(self.load('-Section', 'routing'), first)
+        self.seen_by_claude(first.rstrip('\n'))
+        self.assertEqual(self.load('-Section', 'routing'), self.notice(first))
+
+    def test_transcript_missing_prints_full(self) -> None:
+        self.transcript.unlink()
+        first = self.load('-Section', 'routing')
+        self.assertEqual(self.load('-Section', 'routing'), first)
+        self.assertFalse((self.root / 'cache').exists())
+
+    def test_codex_thread_and_compaction(self) -> None:
+        first = self.load('-Section', 'routing', session='codex', host='codex')
+        self.assertRegex(first, r'\[dt-build rulebook codex/routing sha [0-9a-f]{12} complete\]\n$')
+        self.seen_by_codex(first.rstrip('\n'))
+        self.assertEqual(self.load('-Section', 'routing', session='codex', host='codex'), self.notice(first))
+        with self.rollout.open('a') as handle:
+            handle.write(json.dumps({'type': 'compacted', 'payload': {'message': 'summary'}}) + '\n')
+        self.assertEqual(self.load('-Section', 'routing', session='codex', host='codex'), first)
+
+    def test_entry_budget_still_applies(self) -> None:
+        first = self.load()
+        self.assertLessEqual(len(first.rstrip('\n')), 20000)
+        source = (SCRIPT.parent / 'read-coordinator-rulebook.ps1').read_text()
+        self.assertIn("if ($Section -eq 'entry' -and $marked.Length -gt 20000) { throw \"DT_BUILD_ENTRY_DISPLAY_BUDGET", source)
+
 
 if __name__ == '__main__':
     unittest.main()

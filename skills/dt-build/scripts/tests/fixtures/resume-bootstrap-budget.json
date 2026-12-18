@@ -33,7 +33,8 @@
         "-File",
         "skills/dt-build/scripts/read-coordinator-rulebook.ps1",
         "-CoordinatorHost",
-        "codex"
+        "codex",
+        "-Full"
       ],
       "max_chars": 20000
     }

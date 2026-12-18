@@ -553,3 +553,81 @@ function Get-AuthorityMarkdownBody {
     $lines += $diagnosticLines
     return ($lines -join "`n") + "`n"
 }
+
+# Display-only compaction of the Diagnostics block (unresolved candidates). Candidates are
+# non-authority navigation evidence; the published digest, manifest and their hashes are never
+# changed. The full block is rebuilt from the verified manifest rows with the publisher's exact
+# line format and must match the displayed text's tail byte for byte; any mismatch keeps the
+# full text, so compaction can never hide a row it did not account for.
+function Get-AuthorityDiagnosticDisplayLine {
+    param([Parameter(Mandatory)]$Item)
+    return "- $($Item.reason)$(if ($Item.PSObject.Properties['waiver_rule']) { ' [waiver: ' + $Item.waiver_rule + ']' }): ``$($Item.candidate)``"
+}
+
+function Format-AuthorityDiagnosticsCompact {
+    param([AllowEmptyCollection()][object[]]$Diagnostics = @(), [string]$FullListPointer)
+    $Diagnostics = @($Diagnostics)
+    $groups = [ordered]@{}
+    foreach ($item in $Diagnostics) {
+        $label = "$($item.reason)$(if ($item.PSObject.Properties['waiver_rule']) { ' [waiver: ' + $item.waiver_rule + ']' })"
+        if (-not $groups.Contains($label)) { $groups[$label] = [ordered]@{} }
+        $candidate = [string]$item.candidate
+        if (-not $groups[$label].Contains($candidate)) { $groups[$label][$candidate] = 0 }
+        $groups[$label][$candidate]++
+    }
+    $distinct = 0
+    foreach ($label in $groups.Keys) { $distinct += $groups[$label].Count }
+    $totals = @($groups.Keys | ForEach-Object { $rows = $groups[$_]; $count = 0; foreach ($n in $rows.Values) { $count += $n }; "${_}: $count ($($rows.Count) distinct)" })
+    # Abbreviate the (at most three) parent directories shared by the most absolute candidates.
+    $aliases = [ordered]@{}
+    $parents = @($Diagnostics | ForEach-Object { [string]$_.candidate } | Where-Object { $_ -notmatch '[\r\n]' -and ($_.StartsWith('/') -or $_ -match '^[A-Za-z]:[\\/]') } |
+        ForEach-Object { $parent = [IO.Path]::GetDirectoryName($_); if ($parent -and $parent.Length -ge 24) { $parent } } |
+        Group-Object -NoElement -CaseSensitive | Where-Object Count -ge 3 | Sort-Object @{ Expression = { $_.Count * $_.Name.Length }; Descending = $true }, Name | Select-Object -First 3)
+    for ($i = 0; $i -lt $parents.Count; $i++) { $aliases["`$A$i"] = $parents[$i].Name }
+    $lines = [Collections.Generic.List[string]]::new()
+    $lines.Add("Compact view: $($Diagnostics.Count) candidates, $distinct distinct. $($totals -join '; ').")
+    if ($FullListPointer) { $lines.Add("Complete list (every row, verbatim): $FullListPointer") }
+    foreach ($alias in $aliases.Keys) { $lines.Add("$alias=$($aliases[$alias])") }
+    foreach ($label in $groups.Keys) {
+        $rows = $groups[$label]
+        $count = 0; foreach ($n in $rows.Values) { $count += $n }
+        $lines.Add("- ${label}: $count")
+        foreach ($candidate in $rows.Keys) {
+            $parts = @($candidate -split '\r?\n')
+            $shown = $parts[0]
+            if ($parts.Count -eq 1) {
+                foreach ($alias in $aliases.Keys) {
+                    $parent = $aliases[$alias]
+                    if ($shown.Length -gt $parent.Length + 1 -and $shown.StartsWith($parent, [StringComparison]::Ordinal) -and $shown[$parent.Length] -in @([char]'/', [char]'\') -and $shown.IndexOfAny([char[]]@('/', '\'), $parent.Length + 1) -lt 0) {
+                        $shown = $alias + $shown.Substring($parent.Length); break
+                    }
+                }
+            }
+            $suffix = ''
+            if ($parts.Count -gt 1) {
+                if ($shown.Length -gt 160) { $shown = $shown.Substring(0, 160) + '...' }
+                $suffix = " ($($parts.Count) lines)"
+            } elseif ($shown.Length -gt 240) {
+                $suffix = " ($($shown.Length) chars)"
+                $shown = $shown.Substring(0, 160) + '...'
+            }
+            $times = if ($rows[$candidate] -gt 1) { "$($rows[$candidate])x " } else { '' }
+            $lines.Add("  - $times``$shown``$suffix")
+        }
+    }
+    return ($lines -join "`n") + "`n"
+}
+
+function ConvertTo-AuthorityDigestDisplay {
+    param([Parameter(Mandatory)][AllowEmptyString()][string]$Text, [AllowEmptyCollection()][object[]]$Diagnostics = @(), [string]$FullListPointer)
+    $Diagnostics = @($Diagnostics)
+    if (-not $Diagnostics.Count) { return $Text }
+    $full = (@($Diagnostics | ForEach-Object { Get-AuthorityDiagnosticDisplayLine $_ }) -join "`n") + "`n"
+    $headerPattern = "`n## Diagnostics`nUnresolved candidates"
+    if (-not $Text.EndsWith($full, [StringComparison]::Ordinal)) { return $Text }
+    $head = $Text.Substring(0, $Text.Length - $full.Length)
+    $headerAt = $head.LastIndexOf($headerPattern, [StringComparison]::Ordinal)
+    # The candidates must directly follow the block's single header line.
+    if ($headerAt -lt 0 -or $head.IndexOf("`n", $headerAt + $headerPattern.Length, [StringComparison]::Ordinal) -ne $head.Length - 1) { return $Text }
+    return $head + (Format-AuthorityDiagnosticsCompact -Diagnostics $Diagnostics -FullListPointer $FullListPointer)
+}

@@ -243,7 +243,7 @@ try {
         } finally { $handle.Dispose() }
     }
     foreach ($hostName in @('claude','codex')) {
-        $rulebook = (& pwsh -NoProfile -File (Join-Path (Split-Path -Parent $PSScriptRoot) 'read-coordinator-rulebook.ps1') -CoordinatorHost $hostName) -join "`n"
+        $rulebook = (& pwsh -NoProfile -File (Join-Path (Split-Path -Parent $PSScriptRoot) 'read-coordinator-rulebook.ps1') -CoordinatorHost $hostName -Full) -join "`n"
         Check ($rulebook -match 'WaitMinutes 7.5' -and $rulebook -match 'CallStartedUtc' -and $rulebook -match '600000' -and $rulebook -notmatch 'At approval boundaries:.*then end\.') "$hostName rendered rulebook teaches wait and same-session continuation"
     }
     $measurements | ConvertTo-Json -Depth 6 | Write-Output

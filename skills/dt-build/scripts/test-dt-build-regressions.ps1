@@ -130,7 +130,7 @@ if ($LASTEXITCODE -ne 0 -or $junctionHash -notmatch '^[0-9a-f]{40}$' -or $juncti
     & pwsh -NoProfile -File (Join-Path $scriptDir 'tests/test-review-inputs.ps1')
     Assert-True ($LASTEXITCODE -eq 0) 'review input snapshot and path identity regressions pass'
     Push-Location $tempRoot
-    try { $rulebook = (Invoke-TestPwsh -Script (Join-Path $scriptDir 'read-coordinator-rulebook.ps1') -CoordinatorHost codex) -join "`n" }
+    try { $rulebook = (Invoke-TestPwsh -Script (Join-Path $scriptDir 'read-coordinator-rulebook.ps1') -CoordinatorHost codex -Full) -join "`n" }
     finally { Pop-Location }
     Assert-True ($rulebook.Contains("<skill> = $skillRoot") -and $rulebook.Contains("<danny-skills> = $repoRoot")) "rendered resume rulebook supplies resolved roots from outside the repo; exit=$LASTEXITCODE; observed=$rulebook"
     Assert-True ($LASTEXITCODE -eq 0 -and $rulebook.Length -le 20000 -and $rulebook.Contains('20,000') -and $rulebook.Contains('read-coordinator-state.ps1')) 'entry is bounded and orders compact state before marker'
@@ -144,7 +144,7 @@ if ($LASTEXITCODE -ne 0 -or $junctionHash -notmatch '^[0-9a-f]{40}$' -or $juncti
     $authorityEnd = $resumeText.IndexOf('## Worker authority scope')
     Assert-True ($rulebook.Contains($resumeText.Substring($authorityStart, $authorityEnd - $authorityStart).Trim())) 'entry retains complete authorization contract verbatim'
     foreach ($section in @('execution','routing','context','guardrails','adapter','worker-briefs','checkpoint','lane-health','worker-authority','roll-forward','local-work','operator-actions','fast-lane','shared','authority','propagation')) {
-        $sectionText = (Invoke-TestPwsh -Script (Join-Path $scriptDir 'read-coordinator-rulebook.ps1') -Section $section) -join "`n"
+        $sectionText = (Invoke-TestPwsh -Script (Join-Path $scriptDir 'read-coordinator-rulebook.ps1') -Section $section -Full) -join "`n"
         Assert-True ($LASTEXITCODE -eq 0 -and $sectionText.Length -gt 300) "on-demand section $section resolves from authoritative source"
         # Relocated rules stay complete through the scripted reader, not only on disk.
         $relocated = @{ context = 'context-discipline.md'; propagation = 'skill-propagation.md' }
