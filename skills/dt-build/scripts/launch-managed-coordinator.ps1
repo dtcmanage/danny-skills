@@ -40,6 +40,7 @@ if ($resolvedSkillRoot) { $skillRoot = $resolvedSkillRoot.FullName }
 $prompt = @"
 Resume existing managed build $RunId as coordinator $CoordinatorId on $CoordinatorHost.
 You are a worker: report result only. NEVER run dt-session-audit, cc-report --needs-danny, ccv2-close-self, or any Command Center session-closing/reporting commands. Do not modify Command Center.
+Never send Ctrl-C, kill, or any other signal to a gate, test suite, build or other command you were told to run to completion. Wait for it to exit on its own, using long waits (on Codex exec sessions, write_stdin with empty chars and yield_time_ms of 300000 or more). If it looks stuck, report that with the tail of its log instead of interrupting it. Report a gate or test result only from its own output (its exit code and its success line), never from your own reading of partial output.
 The coordinator's dt-job control commands are allowed and required for your duties, including mark-bootstrap and await-danny as instructed below; the explicit dt-job verb prohibitions below still apply.
 Run folder: $runRoot
 Checkpoint: $BuildStatePath

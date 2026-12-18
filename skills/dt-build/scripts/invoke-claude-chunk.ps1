@@ -716,6 +716,12 @@ try {
         ($null | & pwsh -NoProfile -File $claudeCli --version 2>&1) -join ' '
     } else { ($null | & $claudeCli --version 2>&1) -join ' ' }
 
+    # The CLI's session id locates its persisted transcript for the router's interrupt scan (AI-179).
+    $claudeSessionId = $null
+    try {
+        $envelope = [string]$stdout | ConvertFrom-Json -Depth 40 -ErrorAction Stop
+        if ($envelope -isnot [array] -and $envelope.PSObject.Properties['session_id'] -and [string]$envelope.session_id -match '^[0-9a-fA-F-]{8,64}$') { $claudeSessionId = [string]$envelope.session_id }
+    } catch { }
     $changedFileCheck = if ($startCommit) { Get-WorkerChangedFiles -Tree $projectRoot -StartCommit $startCommit -ReportPath $OutputPath } else { $null }
     $result = [pscustomobject]@{
         approval_operation = $ApprovalOperation
@@ -761,6 +767,7 @@ try {
         output_sha256       = if (Test-Path -LiteralPath $OutputPath) { (Get-FileHash -LiteralPath $OutputPath -Algorithm SHA256).Hash.ToLowerInvariant() } else { $null }
         output_path         = if ($temporaryOutput -or -not (Test-Path -LiteralPath $OutputPath)) { $null } else { (Resolve-Path -LiteralPath $OutputPath).Path }
         stream_log_path     = if ($temporaryOutput -or -not (Test-Path -LiteralPath $streamPath)) { $null } else { (Resolve-Path -LiteralPath $streamPath).Path }
+        claude_session_id   = $claudeSessionId
         failure_category    = $failureCategory
         dispatch_count      = $dispatchCount
         single_dispatch     = [bool]$SingleDispatch

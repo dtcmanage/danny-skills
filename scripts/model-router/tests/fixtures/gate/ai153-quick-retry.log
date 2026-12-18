@@ -1,0 +1,17 @@
+ram-scratch: ccv2-gate on ram (/dev/shm/rs-1000/ccv2-gate-1868056, cap 4 GiB; ok)
+gate-lock: 2026-12-17T09:12:20.582Z pid 1868191 lane 2 of 3 acquired (quick gate, waited 0 s)
+release gate lane 2 of 3 (pid 1868191); quick: pre-merge check, records no gate
+release gate at 916292fb32f39e2abf7eb1f9e8e2a52b892cf09e (tree 27fe097184165bce97923ea151c4a8db3c5ab7d7, desktop 0.1.33); results /tmp/ccv2-gate/916292fb32f3-20261217T091220Z-1868191
+scratch (RAM) /dev/shm/rs-1000/ccv2-gate-1868056
+selected suites: web-desktop, web-phone - shared web, loader, config or JSON contract paths: both web suites; host release; live smoke after the deploy, whatever the selection; release kind: host; quick pre-merge check: nothing deferred
+setup-web-npm-ci: ok in 3s
+gate-lock: 2026-12-17T09:12:24.247Z pid 1868191 exclusive playwright-browsers entered
+gate-lock: 2026-12-17T09:12:25.036Z pid 1868191 exclusive playwright-browsers left
+setup-playwright-browser: ok in 1s
+host-collect: not selected
+host-offline: not selected
+web-contract: not selected
+web-desktop: exit 0 in 85s
+web-phone: exit 0 in 73s
+web-loader-build: exit 0 in 1s
+host-live: not selected

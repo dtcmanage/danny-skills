@@ -124,7 +124,7 @@ fi
 echo "[dt-image-gen] model router (advisory, category image-generation): ${ROUTER_PICK:-unavailable}; engine stays gpt-image-2" >&2
 
 CXPROMPT="$(build_prompt)"
-CXPROMPT+=$'\nYou are a worker: report result only. NEVER run dt-session-audit, cc-report --needs-danny, ccv2-close-self, or any session-closing/reporting commands. Do not modify Command Center.\n'
+CXPROMPT+=$'\nYou are a worker: report result only. NEVER run dt-session-audit, cc-report --needs-danny, ccv2-close-self, or any session-closing/reporting commands. Do not modify Command Center. Never send Ctrl-C, kill, or any other signal to a gate, test suite, build or other command you were told to run to completion. Wait for it to exit on its own, using long waits (on Codex exec sessions, write_stdin with empty chars and yield_time_ms of 300000 or more). If it looks stuck, report that with the tail of its log instead of interrupting it. Report a gate or test result only from its own output (its exit code and its success line), never from your own reading of partial output.\n'
 SAVED=()
 
 for (( i=1; i<=COUNT; i++ )); do

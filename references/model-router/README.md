@@ -51,6 +51,35 @@ The catalog check runs twice daily with a 30-second deadline. A failed check pre
 
 Outcome writers share `Use-RouterOutcomeMutex` in `router-common.ps1`. Imports hold it before reading outcomes, the roster, drift marks and declines, through replacement and proposal updates; bench, research and build wrappers append through `Add-RouterOutcome`. Roster approval and proposal creation use the same lock so a concurrent import cannot overwrite an approval or decline. Alerts are delivered after releasing the lock. The persistent `outcomes.mutex` file is intentionally retained; its exclusive handle is released in `finally` or by the OS on process exit. Do not delete it while writers may be running. Contention waits up to 30 seconds, then raises `ROUTER_OUTCOME_MUTEX_TIMEOUT`; it never writes without the lock. This coordinates processes sharing one local state directory, not separate machines or non-cooperating manual writers.
 
+## Gate acceptance and interrupt detection
+
+A dispatch whose worker runs a release gate must declare it: pass `-GateLog <log path>`,
+optionally `-GateKind quick|full` (default: read from the prompt's `-Quick`) and `-GateSha
+<40-hex sha>`. The router appends a runner block to a temporary copy of the prompt telling the
+worker to run the gate as `bash "<danny-skills>/scripts/model-router/run-gate.sh" "<log>" -- <gate
+command>`. The runner writes the gate's output to the log and an atomic `<log>.exit.json` with the
+real exit code; it does not trap SIGINT, so an interrupted gate leaves no exit file. After the
+run, `Test-GateAcceptance` (`gate-acceptance.ps1`) passes only when the exit file is fresh and
+says 0, the log has `release gate GREEN at <sha>` (and `quick gate GREEN` for quick runs), no
+RED or interrupted line, its `summary:` file (when present) is green at the same sha, and the
+worker sent no interrupt. The verdict lands in `gate_acceptance` in provenance and the outcomes
+index through `Set-RouterDispatchAcceptance`; dispatch prints `GATE_ACCEPTANCE: PASSED <sha>` or
+`GATE_ACCEPTANCE: FAILED: <reasons>` (stderr under `-Json`). A failed gate sets `pass=false`,
+`failure_category=acceptance`, exits non-zero, and is terminal: no retry and no fallback. The
+worker's own PASS claim is never evidence. A prompt with a `pwsh ... release-gate.ps1` command
+line and no `-GateLog` is refused with exit 2 (`DISPATCH_GATE_UNDECLARED`) unless `-NotGateRun`
+is passed; a prompt that only mentions the path is not refused.
+
+Every dispatch also scans the worker's own log with `Find-WorkerInterrupt`
+(`<danny-skills>/scripts/worker-interrupts.ps1`): the Codex rollout for `write_stdin` Ctrl-C/Ctrl-\ and
+`kill`/`pkill`/`killall` commands, and the Claude transcript (located from the wrapper's
+`claude_session_id`) for `KillShell`/`KillBash`/`TaskStop` and kill commands. Provenance records
+`worker_interrupts`, `interrupt_scan` (`scanned=false` when the log is missing or unreadable) and,
+when any were found, the warning `WORKER_SENT_INTERRUPT`. Outside a declared gate run this is a
+warning only. The worker rule from `Get-WorkerSessionRule` tells every worker never to signal a
+gate, test suite or build, to wait with long waits, and to report a stuck command with its log
+tail (AI-179).
+
 ## Proposal decisions on Command Center
 
 Pending tie, effort, roster and frontier proposals are filed to Command Center

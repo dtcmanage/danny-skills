@@ -13,13 +13,105 @@ param(
     [ValidateRange(100,540000)][int]$ReadMaxMs = 300000,
     [int]$Attempt = 1, [string]$ApprovalOperation, [string]$RunFolder,
     [string]$LogicalTaskId, [string]$PriorDispatchId,
-    [int]$TimeoutMs, [switch]$AllowOutputInProject, [switch]$Live, [switch]$Json
+    [int]$TimeoutMs, [switch]$AllowOutputInProject, [switch]$Live, [switch]$Json,
+    [string]$GateLog, [ValidateSet('quick','full')][string]$GateKind, [string]$GateSha,
+    [string]$GateCommand, [switch]$NotGateRun
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'resolve-model.ps1')
 . (Join-Path $PSScriptRoot 'dispatch-evidence.ps1')
 . (Join-Path $PSScriptRoot 'dispatch-signal-guard.ps1')
+. (Join-Path $PSScriptRoot 'gate-acceptance.ps1')
+. (Join-Path $PSScriptRoot '../worker-interrupts.ps1')
+
+function Assert-RouterGateDeclaration {
+    # A prompt that runs a gate must be dispatched with -GateLog, so acceptance comes
+    # from the gate's own markers rather than the worker's report (AI-179).
+    param([hashtable]$Options)
+    if ($Options['GateLog'] -or $Options['NotGateRun']) { return }
+    if (-not $Options['PromptPath'] -or -not (Test-Path -LiteralPath $Options['PromptPath'] -PathType Leaf)) { return }
+    if (Test-GatePromptInvocation ([IO.File]::ReadAllText($Options['PromptPath']))) {
+        throw 'DISPATCH_GATE_UNDECLARED: the prompt runs a release gate; pass -GateLog <log path> so the router accepts the gate only on its own markers (or -NotGateRun if it does not run one).'
+    }
+}
+
+function Resolve-RouterGateOptions {
+    param([hashtable]$Options)
+    if (-not $Options['GateLog']) { return $null }
+    if ($Options['NotGateRun']) { throw 'DISPATCH_GATE_CONFLICT: -GateLog and -NotGateRun are mutually exclusive.' }
+    $sha = [string]$Options['GateSha']
+    if ($sha -and $sha -notmatch '^[0-9a-f]{40}$') { throw 'DISPATCH_GATE_SHA_INVALID: -GateSha must be a 40-hex commit.' }
+    $promptText = [IO.File]::ReadAllText($Options['PromptPath'])
+    $kind = if ($Options['GateKind']) { [string]$Options['GateKind'] } else { Get-GatePromptKind $promptText }
+    $command = if ($Options['GateCommand']) { [string]$Options['GateCommand'] } else { Get-GatePromptCommand $promptText }
+    [pscustomobject]@{
+        log = [IO.Path]::GetFullPath([string]$Options['GateLog']); kind = $kind; sha = $(if ($sha) { $sha } else { $null })
+        command = $command; runner = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot 'run-gate.sh')); prompt_text = $promptText
+    }
+}
+
+function Get-RouterInterruptScanPath {
+    param([object]$Row)
+    switch ([string](Get-DispatchValue $Row 'lane')) {
+        'codex' { return [string](Get-DispatchValue $Row 'rollout_path') }
+        'claude' {
+            $transcript = Find-ClaudeWorkerTranscript -SessionId ([string](Get-DispatchValue $Row 'claude_session_id'))
+            if ($transcript) { return $transcript }
+            return [string](Get-DispatchValue $Row 'stream_log_path')
+        }
+    }
+    return $null
+}
+
+function Add-RouterDispatchPostRunEvidence {
+    # Interrupt scan for every dispatch; gate acceptance when the dispatch declared one.
+    # A gate verdict is terminal evidence: it is never retried or sent to a backup lane.
+    param([string]$PostRunPath, [object]$PostRunContext, [object]$Gate)
+    $row = Read-RouterDispatchEvidence -Path $PostRunPath
+    $lane = [string](Get-DispatchValue $row 'lane')
+    $postRunScan = if ($lane -in @('codex','claude')) { Find-WorkerInterrupt -Lane $lane -Path (Get-RouterInterruptScanPath $row) } else { [pscustomobject]@{scanned=$false; lane=$lane; path=$null; interrupts=@()} }
+    $postRunVerdict = $null
+    if ($Gate) {
+        $notBefore = ([datetimeoffset]$PostRunContext.started_utc).UtcDateTime
+        $postRunVerdict = Test-GateAcceptance -LogPath $Gate.log -Kind $Gate.kind -Sha $Gate.sha -NotBeforeUtc $notBefore -Interrupts @($postRunScan.interrupts)
+        $postRunVerdict | Add-Member -Force -NotePropertyName interrupt_scan -NotePropertyValue ([bool]$postRunScan.scanned)
+    }
+    # This dispatch alone owns its provenance file here (the normal finish write in
+    # dispatch-evidence.ps1 takes no lock either), so no outcomes lock is held: a held lock
+    # must never block the verdict. The gate verdict is a deterministic acceptance producer,
+    # so it records independent_acceptance in the same write instead of Set-RouterDispatchAcceptance.
+    $postRunRow = Read-RouterDispatchEvidence -Path $PostRunPath
+    if ((Get-DispatchValue $postRunRow 'dispatch_id') -cne $PostRunContext.dispatch_id) { throw 'DISPATCH_POSTRUN_ID_MISMATCH' }
+    $postRunRow | Add-Member -Force -NotePropertyName worker_interrupts -NotePropertyValue @($postRunScan.interrupts)
+    $postRunRow | Add-Member -Force -NotePropertyName interrupt_scan -NotePropertyValue ([bool]$postRunScan.scanned)
+    $postRunRow | Add-Member -Force -NotePropertyName interrupt_scan_path -NotePropertyValue $postRunScan.path
+    $postRunWarnings = @(Get-DispatchValue $postRunRow 'warnings' | Where-Object { $_ })
+    if (@($postRunScan.interrupts).Count -gt 0 -and 'WORKER_SENT_INTERRUPT' -notin $postRunWarnings) { $postRunWarnings += 'WORKER_SENT_INTERRUPT' }
+    $postRunRow | Add-Member -Force -NotePropertyName warnings -NotePropertyValue @($postRunWarnings)
+    if ($postRunVerdict) {
+        $postRunRow | Add-Member -Force -NotePropertyName gate_acceptance -NotePropertyValue $postRunVerdict
+        if (Get-DispatchValue $postRunRow 'finished_utc') {
+            $postRunRow | Add-Member -Force -NotePropertyName independent_acceptance -NotePropertyValue ([bool]$postRunVerdict.pass)
+            $postRunRow | Add-Member -Force -NotePropertyName accepted_at_utc -NotePropertyValue ([datetimeoffset]::UtcNow.ToString('o'))
+        }
+        if (-not $postRunVerdict.pass) {
+            $postRunRow | Add-Member -Force -NotePropertyName pass -NotePropertyValue $false
+            if (-not (Get-DispatchValue $postRunRow 'failure_category')) {
+                $postRunRow | Add-Member -Force -NotePropertyName failure_category -NotePropertyValue 'acceptance'
+                $postRunRow | Add-Member -Force -NotePropertyName termination_reason -NotePropertyValue (Invoke-SecretRedaction -Text ('GATE_ACCEPTANCE_FAILED: ' + (@($postRunVerdict.reasons) -join '; ')))
+            }
+        }
+    }
+    Write-RouterEvidenceJson -Path $PostRunPath -Record $postRunRow
+    # One more ledger row only when it carries something new (a gate verdict or an interrupt).
+    if (($postRunVerdict -or @($postRunScan.interrupts).Count -gt 0) -and -not (Get-DispatchValue $PostRunContext 'preflight')) { Sync-RouterDispatchOutcome -ProvenancePath $PostRunPath }
+    if ($postRunVerdict) {
+        $line = Format-GateAcceptanceLine $postRunVerdict
+        if ($Json) { [Console]::Error.WriteLine($line) } else { [Console]::Out.WriteLine($line) }
+    }
+    return (Read-RouterDispatchEvidence -Path $PostRunPath)
+}
 
 function New-RouterWrapperInvoker {
     param([string]$WrapperDirectory = (Join-Path $PSScriptRoot '../../skills/dt-build/scripts'))
@@ -50,6 +142,8 @@ function Invoke-RouterDispatch {
         $byNameQuote = Get-RouterByNameQuote -Model $Options['Model'] -SelectionReason $Options['SelectionReason']
     }
     if (-not (Test-Path -LiteralPath $Options['ProjectPath'] -PathType Container) -or -not (Test-Path -LiteralPath $Options['PromptPath'] -PathType Leaf)) { throw 'DISPATCH_PATH_NOT_FOUND' }
+    Assert-RouterGateDeclaration -Options $Options
+    $gate = Resolve-RouterGateOptions -Options $Options
     . (Join-Path $PSScriptRoot '../../skills/dt-build/scripts/worker-verification.ps1')
     if ($env:DT_JOB_DIR) {
         $jobRunFolder = Split-Path -Parent (Split-Path -Parent $env:DT_JOB_DIR)
@@ -74,6 +168,7 @@ function Invoke-RouterDispatch {
     }
     if ($env:DT_BUILD_RUN_PIN_VENDOR) { $resolve.Lane = $env:DT_BUILD_RUN_PIN_VENDOR }
     $pick = Resolve-RouterModel @resolve
+    $gatePromptRoot = $null
     try {
     $requested = if ($Options['Model']) { $Options['Model'] } else { $pick.model }
     $context = New-RouterDispatchContext -PromptPath $Options['PromptPath'] -AdHoc:([bool]$Options['AdHoc']) -Project $Options['ProjectPath'] -Category $Options['Category'] -Attempt $(if ($Options['Attempt']) {$Options['Attempt']} else {1}) -LogicalTaskId $Options['LogicalTaskId'] -PriorDispatchId $Options['PriorDispatchId'] -RequestedModel $requested -OverrideReason $(if ($Options['Model']) {$Options['SelectionReason']}) -ByNameQuote $byNameQuote
@@ -101,6 +196,14 @@ function Invoke-RouterDispatch {
     }
     foreach ($name in @('ReadExtract','ReadMaxToolCalls','ReadMaxTurns','ReadMaxInputTokens','ReadMaxMs')) {
         if ($Options.ContainsKey($name)) { $adapter[$name] = $Options[$name] }
+    }
+    if ($gate) {
+        # The caller's prompt file is never edited; the worker gets a copy with the runner block.
+        $gatePromptRoot = Join-Path ([IO.Path]::GetTempPath()) ('dispatch-gate-' + $context.dispatch_id)
+        [void][IO.Directory]::CreateDirectory($gatePromptRoot)
+        $gatePrompt = Join-Path $gatePromptRoot ([IO.Path]::GetFileName($Options['PromptPath']))
+        [IO.File]::WriteAllText($gatePrompt, $gate.prompt_text.TrimEnd() + "`n" + (Get-GateWorkerInstruction -GateLog $gate.log -RunnerPath $gate.runner -GateCommand $gate.command), [Text.UTF8Encoding]::new($false))
+        $adapter.PromptPath = $gatePrompt
     }
     $frontierPick = Assert-RouterDispatchPick -Resolution $pick -Model $Options['Model'] -RequestId $Options['FrontierRequest'] @byName
     if ($frontierPick) { $adapter.SingleDispatch = $true }
@@ -154,16 +257,21 @@ function Invoke-RouterDispatch {
         $row | Add-Member -Force -NotePropertyName fallback_refusal -NotePropertyValue 'Explicit -Lane prevents cross-lane fallback.'
         Write-RouterDispatchEvidence -Path $path -Record $row -Context $context -ExitCode 1 -ActualModel $row.actual_model -Usage $row.usage
     }
+    $row = Add-RouterDispatchPostRunEvidence -PostRunPath $path -PostRunContext $context -Gate $gate
     if ((Get-DispatchValue $row 'failure_category') -and (Get-DispatchValue $row 'termination_reason')) { [Console]::Error.WriteLine($row.termination_reason) }
     if ($Json) { $row | ConvertTo-Json -Depth 40 } else { $row }
     } finally {
         Undo-RouterFrontierReservation -Resolution $pick
+        if ($gatePromptRoot -and [IO.Directory]::Exists($gatePromptRoot)) { Remove-Item -LiteralPath $gatePromptRoot -Recurse -Force -ErrorAction SilentlyContinue }
     }
 }
 
 if ($MyInvocation.InvocationName -ne '.') {
     if (-not $Live) { throw 'DISPATCH_LIVE_REQUIRED: model calls require -Live' }
     $options = @{}; foreach ($key in $PSBoundParameters.Keys) { $options[$key] = $PSBoundParameters[$key] }
+    # Refuse an undeclared gate run before anything launches.
+    try { Assert-RouterGateDeclaration -Options $options }
+    catch { [Console]::Error.WriteLine($_.Exception.Message); exit 2 }
     # Wrappers observe this receipt while waiting and stop their owned worker.
     $null = Register-DispatchSignalGuard
     if ($IsLinux -and -not $env:DT_DISPATCH_DURABLE_CHILD) {

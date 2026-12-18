@@ -410,6 +410,9 @@ function ConvertTo-DispatchOutcome {
         tier=(Get-DispatchValue $Item 'tier'); escalated=[bool](Get-DispatchValue $Item 'escalated_from'); diagnosis=(Get-DispatchValue $Item 'diagnosis'); provenance_path=$ProvenancePath
     }
     foreach ($field in @('dispatch_id','logical_task_id','attempt','prior_dispatch_id','category','job','host','project','requested_model','resolved_model','actual_model','effort','difficulty','override_reason','fallback_reason','fallback_refusal','started_utc','finished_utc','duration_ms','execution_result','failure_category','usage','independent_acceptance','accepted_at_utc')) { $row[$field] = Get-DispatchValue $Item $field }
+    # AI-179: gate verdicts and worker interrupts travel with the outcome row when recorded.
+    foreach ($field in @('gate_acceptance','interrupt_scan')) { if ($null -ne (Get-DispatchValue $Item $field)) { $row[$field] = Get-DispatchValue $Item $field } }
+    if ($Item.PSObject.Properties['worker_interrupts']) { $row.worker_interrupts = @($Item.worker_interrupts | Where-Object { $null -ne $_ }) }
     $workstation = Get-DispatchValue $Item 'workstation'
     if (-not $workstation -and $Item.project -match '[/\\]_Claude-Workspace[/\\]([^/\\]+)') { $workstation = $Matches[1] }
     if ($workstation) { $row.workstation = $workstation }

@@ -18,10 +18,15 @@ try {
     @'
 $promptText = [Console]::In.ReadToEnd()
 if ([Environment]::GetEnvironmentVariables().Contains('CC_SESSION_ID') -or [Environment]::GetEnvironmentVariables().Contains('CC_SESSION_NAME') -or $env:CC_WORKER -cne '1') { throw 'child identity leak' }
-foreach ($text in @('report result only','NEVER run dt-session-audit','cc-report --needs-danny','ccv2-close-self')) { if (-not $promptText.Contains($text)) { throw "missing rule: $text" } }
+foreach ($text in @('report result only','NEVER run dt-session-audit','cc-report --needs-danny','ccv2-close-self','Never send Ctrl-C, kill, or any other signal to a gate','write_stdin with empty chars and yield_time_ms of 300000 or more','report that with the tail of its log instead of interrupting it','never from your own reading of partial output')) { if (-not $promptText.Contains($text)) { throw "missing rule: $text" } }
 'isolated'
 '@ | Set-Content -LiteralPath $fake
     . (Join-Path $repo 'scripts/worker-session.ps1')
+    # AI-179: the gate rule is part of every worker's session rule, and the coordinator launcher carries the same text.
+    $gateRule = Get-WorkerGateRule
+    Check ((Get-WorkerSessionRule).EndsWith($gateRule) -and $gateRule.StartsWith('Never send Ctrl-C, kill, or any other signal')) 'worker session rule carries the gate rule'
+    Check ((Get-Content -Raw -LiteralPath (Join-Path $repo 'skills/dt-build/scripts/launch-managed-coordinator.ps1')).Contains($gateRule)) 'managed coordinator prompt carries the gate rule'
+    Check ((Get-Content -Raw -LiteralPath (Join-Path $repo 'skills/dt-image-gen/scripts/gen-image.sh')).Contains($gateRule)) 'image worker prompt carries the gate rule'
     $result = Invoke-CodexProcess -CodexPath $fake -Arguments @('exec') -Prompt (Get-WorkerSessionRule) -WorkingDirectory $temp -TimeoutMs 10000
     Check ($result.exit_code -eq 0 -and $result.stdout.Trim() -eq 'isolated') 'direct Codex helper child isolated with report-only prompt'
     Check-Parent
@@ -77,6 +82,7 @@ set -eu
 [[ ! -v CC_SESSION_ID && ! -v CC_SESSION_NAME && "$CC_WORKER" == 1 ]]
 prompt=$(cat)
 [[ "$prompt" == *'report result only'* && "$prompt" == *'NEVER run dt-session-audit'* && "$prompt" == *'cc-report --needs-danny'* && "$prompt" == *'ccv2-close-self'* ]]
+[[ "$prompt" == *'Never send Ctrl-C, kill, or any other signal to a gate'* && "$prompt" == *'yield_time_ms of 300000 or more'* && "$prompt" == *'never from your own reading of partial output'* ]]
 image_dir=$(mktemp -d "$CODEX_HOME/generated_images/fixture-XXXXXX")
 printf 'fixture' > "$image_dir/image.png"
 printf DONE

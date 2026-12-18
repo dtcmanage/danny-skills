@@ -1,5 +1,7 @@
 # dt-review changelog
 
+- 1.19.22 (2026-12-18): AI-179: workers never interrupt gates, tests or builds (new worker rule); dispatch scans worker logs for Ctrl-C/kill (WORKER_SENT_INTERRUPT) and accepts a declared gate run (-GateLog) only from run-gate.sh exit file and the gate own GREEN/summary markers.
+
 - 1.19.21 (2026-12-16): Model router: per-category roster defaults and bench leaderboard page (M08)
 
 - 1.19.20 (2026-12-16): vendor-limits.ps1 gains -Weekly and observed_at_utc (bench spare-allowance gate)
