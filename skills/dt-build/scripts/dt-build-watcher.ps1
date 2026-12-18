@@ -354,7 +354,19 @@ function Get-WatcherDecision {
     }
     $deferred = @($rows | Where-Object { $_.type -eq 'deferred' } | Select-Object -Last 1)
     if ($deferred.Count -gt 0 -and $deferred[0].resume_after_utc -and $NowUtc -lt (ConvertTo-DtJobUtc $deferred[0].resume_after_utc)) {
-        return [pscustomobject]@{ action = 'none'; detail = "$($deferred[0].reason); $(Format-RouterResumeAfterEt -AtUtc ([datetimeoffset](ConvertTo-DtJobUtc $deferred[0].resume_after_utc)) -Source usage-reset)" }
+        # Historical quota rows have no kind field. Recognize the producer's prefix,
+        # then revalidate: a later host grant or recovered vendor can lift the wait.
+        # Other deferrals keep their deadline; shared policy retains refusals/incidents.
+        $quota = [string]$deferred[0].reason -match '^(claude and codex|codex and claude) blocked: '
+        $hold = -not $quota
+        if ($quota) {
+            $claude = Get-WatcherVendorState -Vendor claude
+            $codex = Get-WatcherVendorState -Vendor codex
+            $hold = $claude.blocked -and $codex.blocked
+        }
+        if ($hold) {
+            return [pscustomobject]@{ action = 'none'; detail = "$($deferred[0].reason); $(Format-RouterResumeAfterEt -AtUtc ([datetimeoffset](ConvertTo-DtJobUtc $deferred[0].resume_after_utc)) -Source usage-reset)" }
+        }
     }
     # Run-wide cap, counted from the last stop (or the re-arm a resume left when it beat a cap stop),
     # so that resume re-arms the run.

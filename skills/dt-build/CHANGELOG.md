@@ -3,6 +3,7 @@
 ## 2.77.1
 
 - Evaluate watcher quota through the shared dispatch guard; retain refusal blocks and cover host grants with isolated regressions.
+- Revalidate persisted quota deferrals against current vendor policy before honoring their saved deadline, including grants created after deferral.
 
 ## 2.77.0
 
