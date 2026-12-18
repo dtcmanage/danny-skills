@@ -1,5 +1,9 @@
 # dt-build — CHANGELOG
 
+## 2.77.2
+
+- Anchor the shared watcher quota script to the resolved repository root; finalize watcher quota policy fixes.
+
 ## 2.77.1
 
 - Evaluate watcher quota through the shared dispatch guard; retain refusal blocks and cover host grants with isolated regressions.

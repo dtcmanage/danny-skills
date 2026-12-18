@@ -197,7 +197,7 @@ reload before using the new ceiling. This does not approve any operation.
 ## Watcher quota policy
 
 The production watcher evaluates `Get-RouterVendorBlocked` from the shared
-`scripts/model-router/vendor-limits.ps1` directly, as dispatch does. Active
+`<danny-skills>/scripts/model-router/vendor-limits.ps1` directly, as dispatch does. Active
 host-wide grants in the canonical router state lift the usage threshold to 100%;
 expired or absent grants retain normal thresholds. Recorded vendor refusals and
 incidents still block. The watcher never creates or extends grants. The
