@@ -193,3 +193,12 @@ boundary needs a fresh decision. The supported control and authority readers inv
 new constants on each call. No in-memory coordinator reload or director restart is
 needed for this constant change. Any custom long-lived dot-sourcing consumer must
 reload before using the new ceiling. This does not approve any operation.
+
+## Watcher quota policy
+
+The production watcher evaluates `Get-RouterVendorBlocked` from the shared
+`scripts/model-router/vendor-limits.ps1` directly, as dispatch does. Active
+host-wide grants in the canonical router state lift the usage threshold to 100%;
+expired or absent grants retain normal thresholds. Recorded vendor refusals and
+incidents still block. The watcher never creates or extends grants. The
+`DT_BUILD_VENDOR_LIMITS_SCRIPT` subprocess seam is reserved for isolated fixtures.

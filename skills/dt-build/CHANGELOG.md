@@ -1,5 +1,9 @@
 # dt-build — CHANGELOG
 
+## 2.77.1
+
+- Evaluate watcher quota through the shared dispatch guard; retain refusal blocks and cover host grants with isolated regressions.
+
 ## 2.77.0
 
 - AI-72: read-coordinator-state prints a compact display by default (run identity, one-line jobs/events, grouped unresolved candidates; every authority block byte-identical; complete full output, record, live JSON and diagnostics written to private files; -Full restores the old text). read-coordinator-rulebook prints each section once per session (CLAUDE_CODE_SESSION_ID or CODEX_THREAD_ID, transcript-proven; full again after compaction, on change, or with -Full).

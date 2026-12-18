@@ -410,6 +410,13 @@ function Get-WatcherVendorState {
     # A failed limits read counts as not blocked: the pinned host is tried rather than stalling the run.
     param([Parameter(Mandatory)][string]$Vendor)
     try {
+        if (-not $env:DT_BUILD_VENDOR_LIMITS_SCRIPT) {
+            # Use dispatch's shared policy directly: host grants lift only usage guards;
+            # recorded vendor refusals and incidents remain blocking.
+            $blocked = Get-RouterVendorBlocked -Vendor $Vendor
+            $usage = if ($Vendor -eq 'codex') { Get-RouterCodexUsage } else { Get-RouterClaudeUsage }
+            return [pscustomobject]@{ blocked = $blocked; resets_at_utc = $(if ($usage) { $usage.resets_at_utc } else { $null }); usage = (Format-RouterUsageMessage -Vendor $Vendor -Usage $usage) }
+        }
         $raw = & pwsh -NoProfile -NonInteractive -File $script:WatcherVendorLimits -Vendor $Vendor -Json 2>$null
         $parsed = (@($raw) | Where-Object { $_ } | Select-Object -Last 1) | ConvertFrom-Json
         $usage = if ($parsed.PSObject.Properties['used_percent']) { $parsed } else { $null }

@@ -333,6 +333,8 @@ $exitCode = 0
 $background = $null
 $script:spawned = @()
 try {
+    & pwsh -NoProfile -File (Join-Path $PSScriptRoot 'test-watcher-guard-override.ps1')
+    Assert-True ($LASTEXITCODE -eq 0) 'shared host grants and real refusal watcher regressions pass'
     # ---- wait: -Any, -All, timeout, compact text lines.
     Use-Scenario 'wait'
     $rf = Join-Path $tempRoot 'runs/wait'
